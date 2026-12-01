@@ -7,7 +7,7 @@ usage: checkparts.py [DUMP] [--for build|run|install|restore|all] [--camera] [--
   --for     which parts may stop: those whose need includes it (default all); the rest only warn
   --camera  read the parts on the running camera (its shell, docs/TOOLS.md) instead of a dump
 Prints one line per part: «same», «DIFFERS» or «missing», with the stock firmware's version strings for a differing
-kernel or U-Boot. A part nothing of ours depends on (on_differ «info») never stops: its difference is printed as
+kernel or U-Boot. A part the list has several rows of is the same when it equals any of them. A part nothing of ours depends on (on_differ «info») never stops: its difference is printed as
 information about another firmware build, and under --quiet only counted. A part that holds the camera's own data
 (on_differ «data»: it differs on every camera) and a flash range the dump does not hold (a dump read over the network
 ends with the last partition) are not compared. Exit 0 when every part that may stop is the same, 1 when one differs or
@@ -152,15 +152,21 @@ def main():
             return 2
         src = Dump(a.dump, rows)
         where = a.dump
+    known = {}  # every revision's sha256 of a part
+    for r in rows:
+        known.setdefault((r['kind'], r['part']), []).append(r['sha'])
     bad = warn = info = same = 0
+    refused = []
     for i, r in enumerate(rows):
+        if known[r['kind'], r['part']][0] != r['sha']:
+            continue  # another revision's row of a part already compared
         if r['on'] == 'data' or (not a.camera and src.beyond(r)):
             if not a.quiet:
                 print(f'{"-":8} {r["part"]}  not compared: {r["note"] if r["on"] == "data" else "this dump does not hold it"}')
             continue
         sha = src.sha(i) if a.camera else src.sha(r)
         stops = r['on'] == 'stop' and (a.purpose == 'all' or a.purpose in r['need'])
-        if sha == r['sha']:
+        if sha in known[r['kind'], r['part']]:
             same += 1
             if not a.quiet:
                 print(f'same     {r["part"]}')
@@ -176,11 +182,12 @@ def main():
         print(f'{state:8} {r["part"]}  [{mark}: {",".join(r["need"])}] {r["note"]}' + (f' — yours: {extra}' if extra else ''))
         if stops:
             bad += 1
+            refused += [n for n in r['need'] if n not in refused and a.purpose in ('all', n)]
         else:
             warn += 1
     if bad:
         verdict = (f'NOT the tested firmware: {bad} part{"s" if bad > 1 else ""} OpenMicroCam needs '
-                   f'differ{"" if bad > 1 else "s"} (STOP above); the build and the install refuse it')
+                   f'differ{"" if bad > 1 else "s"} (STOP above); refused: {", ".join(refused)}')
     elif info:
         verdict = (f'OK — your firmware differs from the tested one only in {info} part{"s" if info > 1 else ""} '
                    'OpenMicroCam does not use; it works, this is for information')

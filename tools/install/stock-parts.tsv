@@ -7,6 +7,8 @@
 #   NAME@offset. image: what lies inside a region from its start, NAME:what; KERNEL:Image is the kernel unpacked from the
 #   KERNEL uImage.
 # need: what of ours depends on the part (build, run, install, dump, restore), - = nothing.
+# A part with several rows: one row for each firmware revision the install was tried on; the camera's part is the same
+#   when it equals any of them.
 # on_differ: stop = a difference stops the build and the install where need names them; warn = reported; info = reported
 #   quietly, as a sign of another firmware build (left out under --quiet), never stops; data = the camera's own data,
 #   different on every camera: not compared.
@@ -20,6 +22,7 @@
 # version	codec firmware	CODEC40.22031116.I5535c99.03
 # version	rootfs	BusyBox v1.20.2 (2020-08-05), glibc 2.30
 # version	application	/customer/version.txt = version:W11861322604301
+# version	application, second revision	/customer/version.txt = version:W11861322610241 (its demo.sh row below; its U-Boot, built 2026-06-04, is not in this list)
 # version	flash	SPI NOR 16 MiB
 # Flash image — nor.bin
 file	nor.bin	16777216	a705e4e1fdf2a14238118f852fe9a5ecd085b6b056d99f6a868aa25ce8560713	-	data	the whole flash, the camera's own data in it
@@ -215,5 +218,6 @@ file	rootfs/lib/libfuse.so.2.9.9	137684	441065b278447c6e5d488e802c9a0730c50f3162
 file	rootfs/etc/init.d/rcS	1536	f9ab3687aa147fcf05d126345d632496a836ca1d7376078f5048b417a0e96e93	install	stop	runs /customer/demo.sh
 file	rootfs/etc/fw_env.config	33	f0a27e316dc27a783261895407f32ee09df48c3aed375f7eed3f1d89eaa432d7	install	stop	where fw_setenv writes bootargs
 file	customer/demo.sh	3268	b889beccb295f9f62e9a59167046d8f92f288f791572f33e37f012e8f046cac5	install	stop	the boot script the installer patches
+file	customer/demo.sh	3228	a9b63a6c16d9f63d422f5293ae126cd229024bcfec0bcf4f975d47bdb2c47310	install	stop	the boot script the installer patches
 file	customer/set.sh	65	3f05bd5f781da2734d3fc673faaff614605cd064743d864d1e7b632b1ad0ee14	run	warn	sourced by demo.sh
 file	customer/sd_hotplug.sh	1666	c4879d17089508766b0105b45a575c6c0b2e36442dde5f317843baa4539c0c58	run	warn	microcamd owns the card instead

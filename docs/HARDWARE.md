@@ -46,7 +46,24 @@ module ABI, the GC8613 sensor. [`tools/install/stock-parts.tsv`](../tools/instal
 and flash region with its checksum, [`firmware/blobs.md`](firmware/blobs.md) what each is; a camera whose files differ is a
 different firmware build.
 
-What of the installation ([INSTALL.md](INSTALL.md)) has been tried on this camera:
+A second camera carries a later revision of the stock firmware, application version `W11861322610241`; its board
+markings are not read, its SoC model, chip id, flash id and sensor id registers are the tested camera's [R camera,
+2026-12-01]. Against the table above [R its dump]:
+
+| part | second revision |
+|---|---|
+| U-Boot | 2015.01, `MVX4##M6##gd62515fCM_UBT1501#XVM`, built 2026-06-04; it holds `setenv SdUpgradeImage H161X.bin` where the tested one's `reset` sets `SigmastarUpgrade.bin` [I: the same place] |
+| `/customer/demo.sh` | the tested one without its `fw_setenv SdUpgradeImage H161X.bin` line |
+| stock `bootargs` | `mma_heap … sz=0xa500000` (165 MB), the rest the same |
+| `prog_uvc`, `kjd_lvgl`, `sd_version_recognition`, `sd_hotplug.sh` | other builds |
+| rootfs and miservice images | repacked; every listed file in them the same |
+| IPL, kernel, MI modules and libraries, sensor driver | the same |
+
+Tried on it: `install.py dump` over the network, the build, a first `install` and an update with the reboot (`microcamd`
+runs; 60 frames of 1080p MJPEG over USB at 29 fps), `uninstall -n`. Not tried on it: `uninstall`, the microSD card and
+the serial console — `checkparts.py` stops both at its U-Boot.
+
+What of the installation ([INSTALL.md](INSTALL.md)) has been tried on the tested camera:
 
 | step | tried |
 |---|---|

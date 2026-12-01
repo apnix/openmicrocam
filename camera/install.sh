@@ -15,7 +15,8 @@ FAST=/customer/fast
 DEMO=/customer/demo.sh
 SETENV=/etc/fw_setenv
 PRINTENV=/etc/fw_printenv
-HEAP_OURS=0xB000000          # the media heap microcamd needs: 176 MB of the 256 MB DRAM (the stock boot gives 144 MB)
+HEAP_OURS=0xB000000          # the media heap microcamd needs: 176 MB of the 256 MB DRAM
+HEAP_STOCK='0x9000000 0xa500000'   # what the stock boot gives: 144 MB, in the second firmware revision 165 MB
 MARK='# OpenMicroCam'
 LINE_A="[ -f $MC/boot-hook.sh ] && . $MC/boot-hook.sh  $MARK"
 LINE_B="type microcam_start >/dev/null 2>&1 && microcam_start  $MARK"
@@ -27,7 +28,8 @@ ok() { echo "ok $STEP: $*"; }
 fail() { echo "FAIL $STEP: $*"; exit 1; }
 dest() { [ "$1" = drv_ms_cus_gc8613_MIPI.ko ] && echo $FAST/$1 || echo $MC/$1; }
 sha() { sha256sum "$1" 2>/dev/null | cut -c1-64; }
-stock_sha() { grep "  $1\$" "$B/stock.sha256" 2>/dev/null | cut -c1-64; }
+# whether sha256 $1 is a stock one of file $2 (stock.sha256 has a line for each firmware revision's)
+is_stock() { grep -q "^$1  $2\$" "$B/stock.sha256" 2>/dev/null; }
 heap() { $PRINTENV bootargs 2>/dev/null | sed -n 's/.*mma_heap=[^ ]*sz=\(0x[0-9A-Fa-f]*\).*/\1/p'; }
 
 # the camera's demo.sh without our two lines
@@ -42,10 +44,9 @@ patch_demo() {   # SRC DST
 
 # stock | ours | other: what the camera's demo.sh is
 demo_state() {
-  s=$(stock_sha /customer/demo.sh)
-  [ -n "$s" ] || { echo unknown; return; }
-  if [ "$(sha $DEMO)" = "$s" ]; then echo stock
-  elif [ "$(grep -c "$MARK\$" $DEMO)" = 2 ] && [ "$(unpatch $DEMO | sha256sum | cut -c1-64)" = "$s" ]; then echo ours
+  grep -q "  $DEMO\$" "$B/stock.sha256" 2>/dev/null || { echo unknown; return; }
+  if is_stock "$(sha $DEMO)" $DEMO; then echo stock
+  elif [ "$(grep -c "$MARK\$" $DEMO)" = 2 ] && is_stock "$(unpatch $DEMO | sha256sum | cut -c1-64)" $DEMO; then echo ours
   else echo other; fi
 }
 
@@ -115,15 +116,12 @@ step_demo() {
 
 step_bootargs() {
   h=$(heap)
-  case $h in
-  $HEAP_OURS) ok "media heap already $h" ;;
-  0x9000000)
-    a=$($PRINTENV bootargs | sed "s/^bootargs=//; s/\(mma_heap=[^ ]*sz=\)0x9000000/\1$HEAP_OURS/")
-    $SETENV bootargs "$a" >/dev/null || fail "fw_setenv"
-    [ "$(heap)" = $HEAP_OURS ] || fail "bootargs did not take the new heap size"
-    ok "media heap 0x9000000 → $HEAP_OURS, from the next boot" ;;
-  *) fail "unexpected media heap size «$h» in bootargs" ;;
-  esac
+  [ "$h" = $HEAP_OURS ] && { ok "media heap already $h"; return; }
+  case " $HEAP_STOCK " in *" $h "*) ;; *) fail "unexpected media heap size «$h» in bootargs" ;; esac
+  a=$($PRINTENV bootargs | sed "s/^bootargs=//; s/\(mma_heap=[^ ]*sz=\)$h/\1$HEAP_OURS/")
+  $SETENV bootargs "$a" >/dev/null || fail "fw_setenv"
+  [ "$(heap)" = $HEAP_OURS ] || fail "bootargs did not take the new heap size"
+  ok "media heap $h → $HEAP_OURS, from the next boot"
 }
 
 step_verify() {
@@ -182,7 +180,7 @@ step_uninstall() {
   if [ "$($PRINTENV bootargs | sed 's/^bootargs=//')" != "$want" ]; then run "$SETENV bootargs \"$want\" >/dev/null"; fi
   run sync
   [ -n "$DRY" ] && { ok "dry run, nothing changed"; return; }
-  [ "$(sha $DEMO)" = "$(stock_sha /customer/demo.sh)" ] || fail "demo.sh is not the stock one after all"
+  [ "$(demo_state)" = stock ] || fail "demo.sh is not the stock one after all"
   [ "$($PRINTENV bootargs | sed 's/^bootargs=//')" = "$want" ] || fail "bootargs"
   ok "stock files and bootargs back; after the next boot the camera runs the vendor's firmware and the login is the vendor's"
 }
