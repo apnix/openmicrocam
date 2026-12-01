@@ -7,6 +7,7 @@
 # A tester beside microcamd puts every VENC buffer back and catches SIGTERM: its exit takes the devices it opened with it.
 set -e
 R=$(cd "$(dirname "$0")/../.." && pwd)
+[ -n "$MICROCAM_NET" ] || MICROCAM_NET=1 exec python3 "$R/tools/cam/camlib.py" run "$0" "$@"   # where the camera's network is
 eval "$(python3 "$R/tools/hostconf.py" --sh)"
 SRC=$(realpath "${1:?file.c}"); shift
 N=$(basename "$SRC" .c)

@@ -56,7 +56,7 @@ A hook is a shell command in a variable, run by `sh -c` with the settings in its
 | `camera/tools/portdepth.c` | read or set an MI output port's depth (user fifo, buffer queue) |
 | `tools/cam/cam` | the camera in one entry: `state` (what it does, anomalies first), `wait up\|microcamd\|stream\|idle`, `sh` (its shell: output and exit code only), `log` (microcamd's log, filtered), `deploy` (build, keep the way back, upload, reboot, wait; `--ko` a module too, a sensor driver into `/customer/fast`), `check` (the bench checks, [BENCH.md](BENCH.md)), `watch` (a line when something turns worse) |
 | `tools/cam/camlib.py` | the library under `cam` and the testers: shell, control protocol, link, hooks, report lines |
-| `tools/cam/cam-net.sh` | the laptop's address on the camera's USB network after every camera reboot (through `sudo ip`) |
+| `tools/cam/cam-net.sh` | the laptop's address on the camera's USB network after every camera reboot (through `sudo ip`). Where a network of the laptop already holds the camera's address or the laptop's address there, the camera's interface goes into a network namespace of its own, `microcam`, and every tool runs inside it: the laptop's other networks stay as they are |
 | `tools/cam/boottry.sh DRIVER.ko` | a one-boot trial of a sensor driver file in `/customer/fast`; reports what came up |
 | `tools/cam/ctester.sh FILE.c` | build a C tester (it includes `mi.h`) against the camera's libraries and run it on the camera |
 | `tools/cam/serve-slow.py` | a throttled HTTP server of `MICROCAM_STAGE` for uploads over the stock USB driver |

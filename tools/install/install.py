@@ -292,7 +292,12 @@ def upload(b, where):
     server = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '--bind', camlib.HOST, '-d', b],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        time.sleep(0.5)
+        for _ in range(100):  # until it listens: a loaded computer takes longer than any fixed wait
+            try:
+                socket.create_connection((camlib.HOST, PORT), 1).close()
+                break
+            except OSError:
+                time.sleep(0.1)
         script = (f'rm -rf {where}; mkdir -p {where} && cd {where} || exit 3\n'
                   f'for f in {" ".join(names)}; do mkdir -p $(dirname $f); '
                   f'wget -q -O $f http://{camlib.HOST}:{PORT}/$f || exit 3; done\nmd5sum {" ".join(names)}')

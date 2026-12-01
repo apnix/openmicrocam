@@ -1,10 +1,40 @@
 """The camera from the laptop, for `tools/cam/cam` and the testers in `tools/cam/test/`: its shell (USB telnet, the
 command's output and exit code only), microcamd's control protocol (TCP 7700, one JSON line each way), the link, the
-laptop's hold on the video node and the host's hooks. Addresses, login, paths and hooks: tools/hostconf.py."""
-import atexit, json, os, re, signal, socket, statistics, subprocess, sys, time
+laptop's hold on the video node and the host's hooks. Addresses, login, paths and hooks: tools/hostconf.py.
+
+Where a network of the laptop holds the camera's addresses, cam-net.sh keeps the camera's interface in the network
+namespace `microcam`; a tool that imports this file is then started again inside it, and a shell script gets there with
+`camlib.py run COMMAND…`."""
+import atexit, getpass, json, os, re, signal, socket, statistics, subprocess, sys, tempfile, time
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
+NETNS = 'microcam'
+
+
+def in_netns():
+    """Whether this process is inside the camera's network namespace; None when there is no such namespace."""
+    try:
+        return os.stat('/proc/self/ns/net').st_ino == os.stat(f'/run/netns/{NETNS}').st_ino
+    except OSError:
+        return None
+
+
+def _enter_netns():
+    """This tool again inside the namespace, as the same user with the same environment: sudo drops the environment
+    and a command line would show the password in it, so it goes over in a file only the user reads."""
+    if not os.path.isfile(sys.argv[0]):
+        sys.exit(f'camlib: the camera is in the network namespace {NETNS}: run this from a file, or through '
+                 f'`sudo ip netns exec {NETNS} sudo -u {getpass.getuser()} …`')
+    fd, env = tempfile.mkstemp(prefix='microcam-env-')
+    with os.fdopen(fd, 'w') as f:
+        json.dump(dict(os.environ), f)
+    os.execvp('sudo', ['sudo', 'ip', 'netns', 'exec', NETNS, 'sudo', '-u', getpass.getuser(), sys.executable,
+                       os.path.realpath(__file__), '--netns-env', env, sys.executable] + sys.argv)
+
+
+if in_netns() is False:
+    _enter_netns()
 import hostconf  # noqa: E402
 
 LOGS = hostconf.get('MICROCAM_LOGS')
@@ -153,10 +183,15 @@ def status(timeout=2.0):
 
 def link():
     """The camera's RNDIS interface on the laptop, or None; one with a carrier first (an earlier boot's may linger)."""
-    out = subprocess.run(['ip', '-br', 'link'], capture_output=True, text=True).stdout
-    ifs = [l.split() for l in out.splitlines() if l.startswith('enx')]
-    live = [f[0] for f in ifs if 'NO-CARRIER' not in f[-1]]
-    return (live or [f[0] for f in ifs] or [None])[0]
+    def live():
+        out = subprocess.run(['ip', '-br', 'link'], capture_output=True, text=True).stdout
+        ifs = [l.split() for l in out.splitlines() if l.startswith('enx')]
+        return [f[0] for f in ifs if 'NO-CARRIER' not in f[-1]], [f[0] for f in ifs]
+    up, every = live()
+    if not up and in_netns():  # after a camera reboot its new interface is outside the namespace: cam-net.sh takes it in
+        net_up()
+        up, every = live()
+    return (up or every or [None])[0]
 
 
 def ping(timeout=1):
@@ -626,3 +661,14 @@ class Report:
             vals = ' '.join(f'{k}={v}' for k, v in nums.items())
             print(f'{mark} {case:<26} {vals}' + (f'  — {note}' if note else ''), flush=True)
         self.detail(f'{case}: ok={ok} {nums} {note}')
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['--netns-env']:  # the second start, inside the namespace: the environment back, then the tool
+        with open(sys.argv[2]) as f:
+            os.environ.update(json.load(f))
+        os.unlink(sys.argv[2])
+        os.execvp(sys.argv[3], sys.argv[3:])
+    if sys.argv[1:2] == ['run'] and sys.argv[2:]:
+        os.execvp(sys.argv[2], sys.argv[2:])
+    sys.exit('usage: camlib.py run COMMAND [ARG…]   the command where the camera\'s network is')

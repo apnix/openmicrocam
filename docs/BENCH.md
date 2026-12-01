@@ -22,7 +22,7 @@ How the YIZHAN 4K HDMI/USB microscope camera (SigmaStar SSC8836 / Mercury6, GC86
   stream hooks ([TOOLS.md](TOOLS.md) «Hooks») so the checks that open the video node themselves can free it and give it
   back. Without the hooks a viewer holding the node fails those checks.
 - **On the laptop:** Python 3 with numpy, ffmpeg and ffprobe, `v4l2-ctl` (v4l-utils), GTK 4 with PyGObject (the clock),
-  `udisksctl` (the card check), and passwordless `sudo` for `ip` (`cam-net.sh`) and for `modprobe usbmon` / reading
+  `udisksctl` (the card check), and passwordless `sudo` for `ip`, `nmcli` and `nsenter` (`cam-net.sh`) and for `modprobe usbmon` / reading
   usbmon (the stream-answer check).
 - **The settings:** the camera's login when it is not the stock one (`MICROCAM_PASSWORD`) and, for `cam deploy`, the build
   inputs — [TOOLS.md](TOOLS.md) «Settings».

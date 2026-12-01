@@ -5,6 +5,7 @@
 # A hang in the trial comes back on the usual driver after the watchdog reset; a trial without USB network reboots itself
 # at +100 s. The host's USB stream is released before the reboot and restored after (docs/TOOLS.md «Hooks»).
 cd "$(dirname "$0")/../.." || exit 1
+[ -n "$MICROCAM_NET" ] || MICROCAM_NET=1 exec python3 tools/cam/camlib.py run tools/cam/boottry.sh "$@"   # where the camera's network is
 eval "$(python3 tools/hostconf.py --sh)" || exit 1
 S=tools/cam
 DRV=${1:?usage: boottry.sh DRIVER.ko}
