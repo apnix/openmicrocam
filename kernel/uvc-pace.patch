@@ -1,0 +1,44 @@
+7.3's UVC function sends a frame over three quarters of its interval's isochronous requests, not all of them, so
+it catches a late frame up instead of falling behind its source (the dropped frames of USB's rings on 7.3).
+--- a/drivers/usb/gadget/function/uvc_video.c
++++ b/drivers/usb/gadget/function/uvc_video.c
+@@ -501,7 +501,7 @@
+ 	struct usb_composite_dev *cdev = uvc->func.config->cdev;
+ 	unsigned int interval_duration;
+ 	unsigned int max_req_size, req_size, header_size;
+-	unsigned int nreq;
++	unsigned int nreq, spread;
+ 
+ 	max_req_size = video->max_req_size;
+ 
+@@ -521,9 +521,19 @@
+ 
+ 	nreq = DIV_ROUND_UP(video->interval, interval_duration);
+ 
+-	header_size = nreq * UVCG_REQUEST_HEADER_LEN;
++	/*
++	 * microcam: a frame goes out over three quarters of its interval's
++	 * requests, not all of them. Never sent faster than its spread, a frame
++	 * spread over the whole interval (rounded up to whole requests) left the
++	 * gadget slower than its source, and a frame late for any reason was
++	 * never caught up: every buffer came to wait here and the source dropped
++	 * frames. The queue keeps the whole interval's requests.
++	 */
++	spread = max(nreq - nreq / 4, 1U);
++
++	header_size = spread * UVCG_REQUEST_HEADER_LEN;
+ 
+-	req_size = DIV_ROUND_UP(video->imagesize + header_size, nreq);
++	req_size = DIV_ROUND_UP(video->imagesize + header_size, spread);
+ 
+ 	if (req_size > max_req_size) {
+ 		/* The prepared interval length and expected buffer size
+@@ -541,7 +551,7 @@
+ 	 * able to fully encode one frame.
+ 	 */
+ 	video->uvc_num_requests = nreq + UVCG_REQ_MAX_ZERO_COUNT;
+-	video->reqs_per_frame = nreq;
++	video->reqs_per_frame = spread;
+ }
+ 
+ static int

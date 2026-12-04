@@ -1,0 +1,4 @@
+# The image signal processor driver in place of the stock mi_isp.ko; build: ../build-ko.sh .
+obj-m := microcam_isp.o
+microcam_isp-y := isp_main.o isp_chn.o isp_task.o isp_proc.o
+ccflags-y += -march=armv7-a -I$(src)/../include

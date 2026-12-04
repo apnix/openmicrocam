@@ -1,0 +1,3 @@
+# sclcalls' two cases inside microcam_scl (sclcompare.py, on ours alone); build: ../../../../kmods/build-ko.sh .
+obj-m := sclfaults.o
+ccflags-y += -march=armv7-a -I$(src)/../../../../kmods/microcam-scl -I$(src)/../../../../kmods/include

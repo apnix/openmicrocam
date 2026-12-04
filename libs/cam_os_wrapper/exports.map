@@ -1,0 +1,2 @@
+{ global: CamOs*; _CamOs*; cam_os_wrapper_version_string;
+  local: *; };

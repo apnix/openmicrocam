@@ -1,0 +1,4 @@
+# The virtual-display compositor in place of mi_vdisp.ko; build: ../build-ko.sh .
+obj-m := microcam_vdisp.o
+microcam_vdisp-y := vdisp_main.o vdisp_frame.o vdisp_proc.o
+ccflags-y += -march=armv7-a -I$(src)/../include

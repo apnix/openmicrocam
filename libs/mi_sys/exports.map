@@ -1,0 +1,2 @@
+{ global: MI_SYS_*; _MI_PRINT_GetDebugLevel; g_mi_fd_table; g_last_fd_index; g_mi_fd_semalock; sstar_mi_so_version_string;
+  local: *; };

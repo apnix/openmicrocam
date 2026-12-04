@@ -1,0 +1,72 @@
+The Cortex-A53 entry for Mercury6: each CPU joins the cores' coherency, opens VFP to the Non-secure state, leaves the
+Secure state the boot loaders start it in and opens the GICv3 system registers, before the MMU is set up
+(docs/firmware/components/kernel-platform.md §3.3).
+--- a/arch/arm/mm/proc-v7.S
++++ b/arch/arm/mm/proc-v7.S
+@@ -316,6 +316,46 @@
+ #endif
+ 	b	__v7_setup_cont
+ 
++#ifdef CONFIG_MACH_MERCURY6
++/*
++ * Cortex-A53 on SigmaStar Mercury6. Its boot loaders start the kernel in the Secure state, with the GICv3 CPU
++ * interface's system registers closed below EL3, and leave every interrupt in Group 1, the Non-secure group. Linux
++ * runs Non-secure, so each CPU changes state here, before the MMU is set up: the MMU registers are banked by
++ * security state, and __v7_setup has to fill the Non-secure copies. From Monitor mode, in this order: take part in
++ * the cores' coherency (CPUECTLR.SMPEN) and let the Non-secure state use VFP and NEON (NSACR cp10, cp11), both
++ * Secure-only writes, which the boot loaders make on the first CPU only; open the GIC's system registers to EL3 and
++ * below (ICC_MSRE); become Non-secure (SCR.NS), as the Hyp registers are reachable from Monitor mode only then;
++ * open them to EL1 (ICC_HSRE); zero the virtual counter's offset (CNTVOFF), which the virtual timer counts from.
++ * Monitor mode has its own sp and lr, so the caller's lr is kept.
++ */
++#define M6_SRE_ON	0x1		/* ICC_*SRE.SRE: the system registers in use */
++#define M6_SRE_NOFIQBP	0x2		/* ICC_MSRE.DFB: no FIQ bypass */
++#define M6_SRE_NOIRQBP	0x4		/* ICC_MSRE.DIB: no IRQ bypass */
++#define M6_SRE_LOWER	0x8		/* ICC_MSRE / ICC_HSRE.Enable: the lower level may use them */
++__mercury6_a53_setup:
++	cps	#MON_MODE
++	mrrc	p15, 1, r0, r3, c15		@ CPUECTLR
++	orr	r0, r0, #(1 << 6)		@ SMPEN
++	mcrr	p15, 1, r0, r3, c15
++	mrc	p15, 0, r0, c1, c1, 2		@ NSACR
++	orr	r0, r0, #(3 << 10)		@ cp10, cp11
++	mcr	p15, 0, r0, c1, c1, 2
++	mov	r0, #(M6_SRE_LOWER | M6_SRE_NOIRQBP | M6_SRE_NOFIQBP | M6_SRE_ON)
++	mcr	p15, 6, r0, c12, c12, 5		@ ICC_MSRE
++	isb
++	mrc	p15, 0, r0, c1, c1, 0		@ SCR
++	orr	r0, r0, #1			@ NS
++	mcr	p15, 0, r0, c1, c1, 0
++	isb
++	mov	r0, #(M6_SRE_LOWER | M6_SRE_ON)
++	mcr	p15, 4, r0, c12, c9, 5		@ ICC_HSRE
++	mov	r0, #0
++	mcrr	p15, 4, r0, r0, c14		@ CNTVOFF
++	isb
++	cps	#SVC_MODE
++	b	__v7_setup
++#endif
++
+ /*
+  * Errata:
+  *  r0, r10 available for use
+@@ -816,6 +856,19 @@
+ 	__v7_proc __krait_proc_info, __v7_setup, hwcaps = HWCAP_IDIV | HWCAP_VFPv4
+ 	.size	__krait_proc_info, . - __krait_proc_info
+ 
++#ifdef CONFIG_MACH_MERCURY6
++	/*
++	 * ARM Ltd. Cortex A53 in AArch32 on SigmaStar Mercury6, any revision: the Secure to Non-secure
++	 * change above, then the generic setup.
++	 */
++	.type	__v7_m6_a53_proc_info, #object
++__v7_m6_a53_proc_info:
++	.long	0x410fd030
++	.long	0xff0ffff0
++	__v7_proc __v7_m6_a53_proc_info, __mercury6_a53_setup
++	.size	__v7_m6_a53_proc_info, . - __v7_m6_a53_proc_info
++#endif
++
+ 	/*
+ 	 * Match any ARMv7 processor core.
+ 	 */

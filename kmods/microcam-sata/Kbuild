@@ -1,0 +1,6 @@
+# The AHCI SATA host in place of the stock mdrv-sata-host.ko; build: ../build-ko.sh .
+obj-m := microcam_sata.o
+microcam_sata-y := sata_host.o sata_phy.o
+# on 4.9 only: libahci's DMA areas in bus addresses (sata_linux.h)
+microcam_sata-$(if $(filter 4,$(VERSION)),y) += sata_miu.o
+ccflags-y += -march=armv7-a -I$(src)/../include -I$(srctree)/drivers/ata

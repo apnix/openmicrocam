@@ -1,0 +1,369 @@
+Mercury6 in the mainline MStar platform: the SoC's Kconfig entry (its GICv3 above all), a machine of its own for the
+"sstar,mercury6" board, with the MStar machine's secondary-CPU start and the RIU mapped where the vendor kernel maps
+it (its modules reach their registers there), and its UARTs, DesignWare-like with the
+status register (USR, read to clear a busy-detect interrupt) at register 7 in place of 0x1f, and their clock left
+running when the baud rate changes; its MIU-pipe flush, the
+DMA barrier, keeps bit 4 of the flush register set as the vendor kernel does (the stock system reads 0x0011 there); and the build entries of its boot memory (the reservations the media blocks' core reads), of our clock generator, RTC, pad (pinctrl and GPIO), flash controller and infrared receiver drivers, of the BDMA and of the MXP partition parser,
+whose sources kernel/build.sh copies in from kernel/src; and the boot time stamps the vendor kernel takes in
+start_kernel, do_basic_setup and kernel_init.
+--- a/arch/arm/mach-mstar/Kconfig
++++ b/arch/arm/mach-mstar/Kconfig
+@@ -20,4 +20,13 @@
+ 	help
+ 	  Support for MStar/Sigmastar infinity IP camera SoCs.
+ 
++config MACH_MERCURY6
++	bool "SigmaStar Mercury6 (SSC8836)"
++	default ARCH_MSTARV7
++	select ARM_GIC_V3
++	select PM_OPP
++	select SOC_BUS
++	help
++	  Support for the SigmaStar Mercury6 SoC: two Cortex-A53 cores in AArch32 and a GICv3.
++
+ endif
+--- a/arch/arm/mach-mstar/Makefile
++++ b/arch/arm/mach-mstar/Makefile
+@@ -1 +1,2 @@
+ obj-$(CONFIG_ARCH_MSTARV7) += mstarv7.o
++obj-$(CONFIG_MACH_MERCURY6) += mercury6-bootmem.o mercury6-boottime.o
+--- a/arch/arm/mach-mstar/mstarv7.c
++++ b/arch/arm/mach-mstar/mstarv7.c
+@@ -39,6 +39,8 @@
+ #endif
+ 
+ static void __iomem *l3bridge;
++/* bits of the flush register held set around the trigger: Mercury6's own kernel keeps bit 4 there at all times */
++static u32 l3bridge_hold;
+ 
+ static const char * const mstarv7_board_dt_compat[] __initconst = {
+ 	"mstar,infinity",
+@@ -61,8 +63,8 @@
+ static void mstarv7_mb(void)
+ {
+ 	/* toggle the flush miu pipe fire bit */
+-	writel_relaxed(0, l3bridge + MSTARV7_L3BRIDGE_FLUSH);
+-	writel_relaxed(MSTARV7_L3BRIDGE_FLUSH_TRIGGER, l3bridge
++	writel_relaxed(l3bridge_hold, l3bridge + MSTARV7_L3BRIDGE_FLUSH);
++	writel_relaxed(l3bridge_hold | MSTARV7_L3BRIDGE_FLUSH_TRIGGER, l3bridge
+ 			+ MSTARV7_L3BRIDGE_FLUSH);
+ 	while (!(readl_relaxed(l3bridge + MSTARV7_L3BRIDGE_STATUS)
+ 			& MSTARV7_L3BRIDGE_STATUS_DONE)) {
+@@ -116,6 +118,8 @@
+ 
+ 	np = of_find_compatible_node(NULL, NULL, "mstar,l3bridge");
+ 	l3bridge = of_iomap(np, 0);
++	if (of_machine_is_compatible("sstar,mercury6"))
++		l3bridge_hold = BIT(4);
+ 	if (l3bridge)
+ 		soc_mb = mstarv7_mb;
+ 	else
+@@ -127,3 +131,38 @@
+ 	.init_machine	= mstarv7_init,
+ 	.smp		= smp_ops(mstarv7_smp_ops),
+ MACHINE_END
++
++#ifdef CONFIG_MACH_MERCURY6
++/*
++ * Mercury6 maps the RIU, the window of all its IP registers, at the address its own kernel maps it: the modules
++ * written for that kernel reach their registers there directly.
++ */
++#define MERCURY6_RIU_PHYS	0x1f000000
++#define MERCURY6_RIU_VIRT	0xfd000000
++
++static struct map_desc mercury6_io_desc[] = {
++	{
++		.virtual	= MERCURY6_RIU_VIRT,
++		.pfn		= __phys_to_pfn(MERCURY6_RIU_PHYS),
++		.length		= SZ_4M,
++		.type		= MT_DEVICE,
++	},
++};
++
++static void __init mercury6_map_io(void)
++{
++	iotable_init(mercury6_io_desc, ARRAY_SIZE(mercury6_io_desc));
++}
++
++static const char * const mercury6_board_dt_compat[] __initconst = {
++	"sstar,mercury6",
++	NULL,
++};
++
++DT_MACHINE_START(MERCURY6_DT, "SigmaStar Mercury6 (Device Tree)")
++	.dt_compat	= mercury6_board_dt_compat,
++	.map_io		= mercury6_map_io,
++	.init_machine	= mstarv7_init,
++	.smp		= smp_ops(mstarv7_smp_ops),
++MACHINE_END
++#endif
+--- a/drivers/clk/mstar/Makefile
++++ b/drivers/clk/mstar/Makefile
+@@ -5,3 +5,4 @@
+ 
+ obj-$(CONFIG_MSTAR_MSC313_CPUPLL) += clk-msc313-cpupll.o
+ obj-$(CONFIG_MSTAR_MSC313_MPLL) += clk-msc313-mpll.o
++obj-$(CONFIG_MACH_MERCURY6) += clk-mercury6.o
+--- a/drivers/rtc/Kconfig
++++ b/drivers/rtc/Kconfig
+@@ -2158,6 +2158,13 @@
+ 	  This driver can also be built as a module, if so, the module
+ 	  will be called "rtc-ssd20xd".
+ 
++config RTC_DRV_MERCURY6
++	tristate "SigmaStar Mercury6 RTC"
++	depends on MACH_MERCURY6 || COMPILE_TEST
++	default MACH_MERCURY6
++	help
++	  The RTC of the SigmaStar Mercury6 (SSC8836).
++
+ config RTC_DRV_AMLOGIC_A4
+ 	tristate "Amlogic RTC"
+ 	depends on ARCH_MESON || COMPILE_TEST
+--- a/drivers/rtc/Makefile
++++ b/drivers/rtc/Makefile
+@@ -112,6 +112,7 @@
+ obj-$(CONFIG_RTC_DRV_MPC5121)	+= rtc-mpc5121.o
+ obj-$(CONFIG_RTC_DRV_MSC313)	+= rtc-msc313.o
+ obj-$(CONFIG_RTC_DRV_SSD202D)	+= rtc-ssd202d.o
++obj-$(CONFIG_RTC_DRV_MERCURY6)	+= rtc-mercury6.o
+ obj-$(CONFIG_RTC_DRV_MSM6242)	+= rtc-msm6242.o
+ obj-$(CONFIG_RTC_DRV_MT2712)	+= rtc-mt2712.o
+ obj-$(CONFIG_RTC_DRV_MT6397)	+= rtc-mt6397.o
+--- a/drivers/tty/serial/8250/8250_dw.c
++++ b/drivers/tty/serial/8250/8250_dw.c
+@@ -32,6 +32,7 @@
+ #include "8250_dwlib.h"
+ 
+ #define OCTEON_UART_USR	0x27 /* UART Status Register */
++#define MERCURY6_UART_USR	0x07 /* UART Status Register */
+ 
+ #define RZN1_UART_TDMACR 0x10c /* DMA Control Register Transmit Mode */
+ #define RZN1_UART_RDMACR 0x110 /* DMA Control Register Receive Mode */
+@@ -850,6 +851,13 @@
+ 	.quirks = DW_UART_QUIRK_OCTEON,
+ };
+ 
++/* the clock is never stopped for a new baud rate (the divisor sets it): a register access while the UART's clock is
++ * stopped stalls the bus, and the console may be printing from the other CPU at that moment */
++static const struct dw8250_platform_data dw8250_mercury6_data = {
++	.usr_reg = MERCURY6_UART_USR,
++	.quirks = DW_UART_QUIRK_SKIP_SET_RATE,
++};
++
+ static const struct dw8250_platform_data dw8250_armada_38x_data = {
+ 	.usr_reg = DW_UART_USR,
+ 	.quirks = DW_UART_QUIRK_ARMADA_38X,
+@@ -892,6 +900,7 @@
+ 	{ .compatible = "snps,dw-apb-uart", .data = &dw8250_dw_apb },
+ 	{ .compatible = "cavium,octeon-3860-uart", .data = &dw8250_octeon_3860_data },
+ 	{ .compatible = "marvell,armada-38x-uart", .data = &dw8250_armada_38x_data },
++	{ .compatible = "sstar,mercury6-uart", .data = &dw8250_mercury6_data },
+ 	{ .compatible = "renesas,rzn1-uart", .data = &dw8250_renesas_rzn1_data },
+ 	{ .compatible = "sophgo,sg2044-uart", .data = &dw8250_skip_set_rate_data },
+ 	{ .compatible = "starfive,jh7100-uart", .data = &dw8250_skip_set_rate_data },
+--- a/drivers/pinctrl/Kconfig
++++ b/drivers/pinctrl/Kconfig
+@@ -396,6 +396,17 @@
+ 	  function in alternate mode. This driver also configure push-pull,
+ 	  open drain, FPS slots etc.
+ 
++config PINCTRL_MERCURY6
++	bool "SigmaStar Mercury6 pads and GPIO"
++	depends on MACH_MERCURY6 || COMPILE_TEST
++	default MACH_MERCURY6
++	select PINMUX
++	select GENERIC_PINCONF
++	select GPIOLIB
++	help
++	  The pads of the SigmaStar Mercury6 (SSC8836): the modes that route its blocks to them, and each pad as a
++	  GPIO line.
++
+ config PINCTRL_MCP23S08_I2C
+ 	tristate
+ 	select REGMAP_I2C
+--- a/drivers/pinctrl/Makefile
++++ b/drivers/pinctrl/Makefile
+@@ -41,6 +41,7 @@
+ obj-$(CONFIG_PINCTRL_LPC18XX)	+= pinctrl-lpc18xx.o
+ obj-$(CONFIG_PINCTRL_MAX7360)	+= pinctrl-max7360.o
+ obj-$(CONFIG_PINCTRL_MAX77620)	+= pinctrl-max77620.o
++obj-$(CONFIG_PINCTRL_MERCURY6)	+= pinctrl-mercury6.o
+ obj-$(CONFIG_PINCTRL_MCP23S08_I2C)	+= pinctrl-mcp23s08_i2c.o
+ obj-$(CONFIG_PINCTRL_MCP23S08_SPI)	+= pinctrl-mcp23s08_spi.o
+ obj-$(CONFIG_PINCTRL_MCP23S08)	+= pinctrl-mcp23s08.o
+--- a/drivers/mtd/parsers/Kconfig
++++ b/drivers/mtd/parsers/Kconfig
+@@ -62,6 +62,13 @@
+ 
+ 	  If unsure, say 'N'.
+ 
++config MTD_MXP_PARTS
++	tristate "SigmaStar MXP partition table parser"
++	depends on MACH_MERCURY6 || COMPILE_TEST
++	help
++	  The partitions of a SigmaStar flash from its MXP table, the one
++	  its boot loaders read.
++
+ config MTD_OF_PARTS
+ 	tristate "OpenFirmware (device tree) partitioning parser"
+ 	default y
+--- a/drivers/mtd/parsers/Makefile
++++ b/drivers/mtd/parsers/Makefile
+@@ -3,6 +3,7 @@
+ obj-$(CONFIG_MTD_BCM63XX_PARTS)		+= bcm63xxpart.o
+ obj-$(CONFIG_MTD_BRCM_U_BOOT)		+= brcm_u-boot.o
+ obj-$(CONFIG_MTD_CMDLINE_PARTS)		+= cmdlinepart.o
++obj-$(CONFIG_MTD_MXP_PARTS)		+= mxp.o
+ obj-$(CONFIG_MTD_OF_PARTS)		+= ofpart.o
+ ofpart-y				+= ofpart_core.o
+ ofpart-$(CONFIG_MTD_OF_PARTS_BCM4908)	+= ofpart_bcm4908.o
+--- a/drivers/spi/Kconfig
++++ b/drivers/spi/Kconfig
+@@ -712,6 +712,14 @@
+ 	  This enables master mode support for the SPICC (SPI communication
+ 	  controller) available in Amlogic Meson SoCs.
+ 
++config SPI_MERCURY6_FLASH
++	tristate "SigmaStar Mercury6 SPI NOR flash controller"
++	depends on MACH_MERCURY6 || COMPILE_TEST
++	depends on SPI_MEM
++	help
++	  The flash controller of the SigmaStar Mercury6 (SSC8836): its serial
++	  programmer and its read window, for the spi-nor core.
++
+ config SPI_MESON_SPIFC
+ 	tristate "Amlogic Meson SPIFC controller"
+ 	depends on ARCH_MESON || COMPILE_TEST
+--- a/drivers/spi/Makefile
++++ b/drivers/spi/Makefile
+@@ -88,6 +88,7 @@
+ obj-$(CONFIG_SPI_LP8841_RTC)		+= spi-lp8841-rtc.o
+ obj-$(CONFIG_SPI_MA35D1_QSPI)		+= spi-ma35d1-qspi.o
+ obj-$(CONFIG_SPI_MESON_SPICC)		+= spi-meson-spicc.o
++obj-$(CONFIG_SPI_MERCURY6_FLASH)	+= spi-mercury6-flash.o
+ obj-$(CONFIG_SPI_MESON_SPIFC)		+= spi-meson-spifc.o
+ obj-$(CONFIG_SPI_MICROCHIP_CORE_QSPI)	+= spi-microchip-core-qspi.o
+ obj-$(CONFIG_SPI_MICROCHIP_CORE_SPI)	+= spi-microchip-core-spi.o
+--- a/drivers/dma/Kconfig
++++ b/drivers/dma/Kconfig
+@@ -415,6 +415,15 @@
+ 	  Say yes here to support the Socionext Milbeaut
+ 	  HDMAC device.
+ 
++config MERCURY6_BDMA
++	tristate "SigmaStar Mercury6 BDMA"
++	depends on MACH_MERCURY6 || COMPILE_TEST
++	select DMA_ENGINE
++	select DMA_VIRTUAL_CHANNELS
++	help
++	  The block DMA of the SigmaStar Mercury6 (SSC8836): copies and fills
++	  in memory, and the pages the flash controller programs.
++
+ config MILBEAUT_XDMAC
+ 	tristate "Milbeaut AXI DMA support"
+ 	depends on ARCH_MILBEAUT || COMPILE_TEST
+--- a/drivers/dma/Makefile
++++ b/drivers/dma/Makefile
+@@ -52,6 +52,7 @@
+ obj-$(CONFIG_LPC18XX_DMAMUX) += lpc18xx-dmamux.o
+ obj-$(CONFIG_LPC32XX_DMAMUX) += lpc32xx-dmamux.o
+ obj-$(CONFIG_MILBEAUT_HDMAC) += milbeaut-hdmac.o
++obj-$(CONFIG_MERCURY6_BDMA) += mercury6-bdma.o
+ obj-$(CONFIG_MILBEAUT_XDMAC) += milbeaut-xdmac.o
+ obj-$(CONFIG_MMP_PDMA) += mmp_pdma.o
+ obj-$(CONFIG_MMP_TDMA) += mmp_tdma.o
+--- a/init/main.c
++++ b/init/main.c
+@@ -98,6 +98,7 @@
+ #include <linux/cache.h>
+ #include <linux/rodata_test.h>
+ #include <linux/jump_label.h>
++#include <soc/mstar/mercury6-boottime.h>
+ #include <linux/kcsan.h>
+ #include <linux/init_syscalls.h>
+ #include <linux/stackdepot.h>
+@@ -988,6 +989,7 @@
+ {
+ 	char *command_line;
+ 	char *after_dashes;
++	u32 entered = boottime_now();
+ 
+ 	set_task_stack_end_magic(&init_task);
+ 	smp_setup_processor_id();
+@@ -1007,6 +1009,8 @@
+ 	page_address_init();
+ 	pr_notice("%s", linux_banner);
+ 	setup_arch(&command_line);
++	recode_timestamp_ext(0, "start_kernel+", entered);
++	recode_timestamp(__LINE__, "setup_arch-");
+ 	mm_core_init_early();
+ 	/* Static keys and static calls are needed by LSMs */
+ 	jump_label_init();
+@@ -1430,6 +1434,7 @@
+ 	size_t len = saved_command_line_len + 1;
+ 	char *command_line;
+ 
++	recode_timestamp(__LINE__, "do_initcalls+");
+ 	command_line = kzalloc(len, GFP_KERNEL);
+ 	if (!command_line)
+ 		panic("%s: Failed to allocate %zu bytes\n", __func__, len);
+@@ -1452,12 +1457,14 @@
+  */
+ static void __init do_basic_setup(void)
+ {
++	recode_timestamp(__LINE__, "do_basic_setup+");
+ 	cpuset_init_smp();
+ 	ksysfs_init();
+ 	driver_init();
+ 	init_irq_proc();
+ 	do_ctors();
+ 	do_initcalls();
++	recode_timestamp(__LINE__, "do_basic_setup-");
+ }
+ 
+ static void __init do_pre_smp_initcalls(void)
+@@ -1555,6 +1562,7 @@
+ {
+ 	int ret;
+ 
++	recode_timestamp(__LINE__, "kernel_init+");
+ 	init_userspace_fs();
+ 
+ 	/*
+@@ -1587,6 +1595,7 @@
+ 
+ 	do_sysctl_args();
+ 
++	recode_timestamp(__LINE__, "ramdisk_execute_command+");
+ 	if (ramdisk_execute_command) {
+ 		ret = run_init_process(ramdisk_execute_command);
+ 		if (!ret)
+--- a/drivers/media/rc/Kconfig
++++ b/drivers/media/rc/Kconfig
+@@ -283,6 +283,15 @@
+ 	   To compile this driver as a module, choose M here: the
+ 	   module will be called meson-ir.
+ 
++config IR_MERCURY6
++	tristate "SigmaStar Mercury6 IR remote receiver"
++	depends on MACH_MERCURY6 || COMPILE_TEST
++	help
++	   The NEC infrared receiver of the SigmaStar Mercury6 (SSC8836).
++
++	   To compile this driver as a module, choose M here: the
++	   module will be called mercury6-ir.
++
+ config IR_MESON_TX
+ 	tristate "Amlogic Meson IR TX"
+ 	depends on ARCH_MESON || COMPILE_TEST
+--- a/drivers/media/rc/Makefile
++++ b/drivers/media/rc/Makefile
+@@ -38,6 +38,7 @@
+ obj-$(CONFIG_IR_ITE_CIR) += ite-cir.o
+ obj-$(CONFIG_IR_MCEUSB) += mceusb.o
+ obj-$(CONFIG_IR_MESON) += meson-ir.o
++obj-$(CONFIG_IR_MERCURY6) += mercury6-ir.o
+ obj-$(CONFIG_IR_MESON_TX) += meson-ir-tx.o
+ obj-$(CONFIG_IR_MTK) += mtk-cir.o
+ obj-$(CONFIG_IR_NUVOTON) += nuvoton-cir.o

@@ -1,0 +1,6 @@
+# The emulator tests' Python packages: uv run --with-requirements tools/cam/test/requirements.txt python3 tools/cam/test/X.py
+# unicorn 2.1.4 runs Thumb-2 wrongly: after an access an MMIO hook watches, inside an IT block, the IT state stays and the
+# next instructions run conditionally. koload.py refuses any other unicorn version than this one.
+unicorn==2.1.3
+pyelftools
+capstone

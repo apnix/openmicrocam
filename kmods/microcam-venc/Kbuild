@@ -1,0 +1,4 @@
+# The video encoder driver in place of the stock mi_venc.ko; build: ../build-ko.sh .
+obj-m := microcam_venc.o
+microcam_venc-y := venc_dev.o venc_chn.o venc_param.o venc_task.o venc_proc.o
+ccflags-y += -march=armv7-a -I$(src)/../include

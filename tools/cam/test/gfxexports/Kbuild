@@ -1,0 +1,3 @@
+# gfxcompare.py's calls of the GFX module's kernel functions; build: ../../../../kmods/build-ko.sh .
+obj-m := gfxexports.o
+ccflags-y += -march=armv7-a

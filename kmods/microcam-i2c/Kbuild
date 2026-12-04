@@ -1,0 +1,4 @@
+# The Mercury6 I2C master in place of the stock kernel's built-in one; build: ../build-ko.sh .
+obj-m := microcam_i2c.o
+microcam_i2c-y := iic_drv.o iic_hw.o
+ccflags-y += -march=armv7-a -I$(src)/../include

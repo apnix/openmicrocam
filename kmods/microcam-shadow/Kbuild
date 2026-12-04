@@ -1,0 +1,3 @@
+# The user-space MI module bridge in place of mi_shadow.ko; build: ../build-ko.sh .
+obj-m := microcam_shadow.o
+ccflags-y += -march=armv7-a -I$(src)/../include

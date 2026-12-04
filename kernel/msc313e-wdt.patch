@@ -1,0 +1,108 @@
+The watchdog as the install needs it: mainline's
+msc313e driver with the timer started at probe with the boot's period (DT timeout-sec) and nowayout, no stop at
+reboot, a restart operation as the kernel's restart, and the period written high half first.
+--- a/drivers/watchdog/msc313e_wdt.c
++++ b/drivers/watchdog/msc313e_wdt.c
+@@ -31,26 +31,19 @@
+ 	struct clk *clk;
+ };
+ 
+-static u32 msc313e_wdt_get_hw_timeout(struct msc313e_wdt_priv *priv)
+-{
+-	u16 low, high;
+-
+-	low = readw(priv->base + REG_WDT_MAX_PRD_L);
+-	high = readw(priv->base + REG_WDT_MAX_PRD_H);
+-
+-	return ((u32)high << 16) | low;
+-}
+-
+ static void msc313e_wdt_set_hw_timeout(struct msc313e_wdt_priv *priv,
+ 				       unsigned int timeout)
+ {
+ 	u32 t = timeout * clk_get_rate(priv->clk);
+ 
+-	/* Clear before to prevent premature reset during non-atomic updates. */
++	/*
++	 * Clear before to prevent premature reset during non-atomic updates. The period counts as soon as it is not 0:
++	 * the high half first, so that a low half alone (a few ms) never stands as the period.
++	 */
+ 	writew(1, priv->base + REG_WDT_CLR);
+ 
+-	writew(t & 0xffff, priv->base + REG_WDT_MAX_PRD_L);
+ 	writew((t >> 16) & 0xffff, priv->base + REG_WDT_MAX_PRD_H);
++	writew(t & 0xffff, priv->base + REG_WDT_MAX_PRD_L);
+ 	writew(1, priv->base + REG_WDT_CLR);
+ }
+ 
+@@ -100,6 +93,17 @@
+ 	return 0;
+ }
+ 
++/* the kernel's restart: the shortest period, the high half cleared first */
++static int msc313e_wdt_restart(struct watchdog_device *wdev, unsigned long action, void *data)
++{
++	struct msc313e_wdt_priv *priv = watchdog_get_drvdata(wdev);
++
++	writew(1, priv->base + REG_WDT_CLR);
++	writew(0, priv->base + REG_WDT_MAX_PRD_H);
++	writew(1, priv->base + REG_WDT_MAX_PRD_L);
++	return 0;
++}
++
+ static const struct watchdog_info msc313e_wdt_ident = {
+ 	.identity = "MSC313e watchdog",
+ 	.options = WDIOF_MAGICCLOSE | WDIOF_KEEPALIVEPING | WDIOF_SETTIMEOUT,
+@@ -111,6 +115,7 @@
+ 	.stop = msc313e_wdt_stop,
+ 	.ping = msc313e_wdt_ping,
+ 	.set_timeout = msc313e_wdt_settimeout,
++	.restart = msc313e_wdt_restart,
+ };
+ 
+ static const struct of_device_id msc313e_wdt_of_match[] = {
+@@ -154,7 +159,8 @@
+ 	platform_set_drvdata(pdev, priv);
+ 
+ 	watchdog_init_timeout(&priv->wdev, timeout, dev);
+-	watchdog_stop_on_reboot(&priv->wdev);
++	/* never stopped once running: not by a close, not at reboot (the reboot notifier would stop it even so) */
++	watchdog_set_nowayout(&priv->wdev, true);
+ 	watchdog_stop_on_unregister(&priv->wdev);
+ 	watchdog_stop_ping_on_suspend(&priv->wdev);
+ 
+@@ -162,26 +168,15 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	/* If the period is non-zero the WDT is running */
+-	if (msc313e_wdt_get_hw_timeout(priv)) {
+-		msc313e_wdt_set_hw_timeout(priv, priv->wdev.timeout);
+-		set_bit(WDOG_HW_RUNNING, &priv->wdev.status);
+-		/*
+-		 * Keep the clock enabled. The watchdog core will skip the next
+-		 * start() and a future stop() will balance the CCF reference
+-		 * count.
+-		 */
+-	} else {
+-		clk_disable_unprepare(priv->clk);
+-	}
+-
+-	ret = devm_watchdog_register_device(dev, &priv->wdev);
+-
+-	/* If the WDT is running and anything goes wrong, disable the clock. */
+-	if (ret && test_bit(WDOG_HW_RUNNING, &priv->wdev.status))
+-		clk_disable_unprepare(priv->clk);
++	/*
++	 * The timer runs from here with the boot's period (DT timeout-sec), whether a boot loader armed it or not, and
++	 * nothing feeds it until its first opener: a boot that never gets there is reset. Also when the registration
++	 * fails, the clock kept enabled.
++	 */
++	msc313e_wdt_set_hw_timeout(priv, priv->wdev.timeout);
++	set_bit(WDOG_HW_RUNNING, &priv->wdev.status);
+ 
+-	return ret;
++	return devm_watchdog_register_device(dev, &priv->wdev);
+ }
+ 
+ static int __maybe_unused msc313e_wdt_suspend(struct device *dev)

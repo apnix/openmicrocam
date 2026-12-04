@@ -1,0 +1,4 @@
+# The scaler driver in place of the stock mi_scl.ko; build: ../build-ko.sh .
+obj-m := microcam_scl.o
+microcam_scl-y := scl_main.o scl_chn.o scl_task.o scl_proc.o
+ccflags-y += -march=armv7-a -I$(src)/../include

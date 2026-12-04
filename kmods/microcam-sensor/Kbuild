@@ -1,0 +1,3 @@
+# The sensor-pad driver in place of the stock mi_sensor.ko; build: ../build-ko.sh .
+obj-m := microcam_sensor.o
+ccflags-y += -march=armv7-a -I$(src)/../include

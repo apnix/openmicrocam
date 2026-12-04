@@ -1,0 +1,7 @@
+{
+    global:
+        MI_HDMI_*;
+        sstar_mi_so_version_string;
+    local:
+        *;
+};

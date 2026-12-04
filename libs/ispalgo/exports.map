@@ -1,0 +1,3 @@
+{ global: AeInit; DoAe; AeRelease; AwbInit; DoAwb; AwbRelease; AfInit; DoAf; AfRelease; DrvAlgo_IF_ApiSet; DrvAlgo_IF_ApiGet;
+  IspLoadIqCfg; IspFreeIqCfg; IspAlgoVerInfo; sstar_mi_so_version_string;
+  local: *; };

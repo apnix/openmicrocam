@@ -1,0 +1,3 @@
+# The HDMI transmitter driver in place of the stock mi_hdmi.ko; build: ../build-ko.sh .
+obj-m := microcam_hdmi.o
+ccflags-y += -march=armv7-a -I$(src)/../include

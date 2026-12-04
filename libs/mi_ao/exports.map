@@ -1,0 +1,1 @@
+{ global: MI_AO_*; _MI_AO_InitGlobalData; _MI_AO_InitModule; _MI_AO_OpenDumpFile; _MI_AO_CloseDumpFile; sstar_mi_so_version_string; local: *; };

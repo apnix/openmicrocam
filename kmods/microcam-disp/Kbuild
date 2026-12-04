@@ -1,0 +1,4 @@
+# The display driver in place of the stock mi_disp.ko; build: ../build-ko.sh .
+obj-m := microcam_disp.o
+microcam_disp-y := disp_dev.o disp_frames.o disp_wbc.o disp_panel.o disp_proc.o
+ccflags-y += -march=armv7-a -I$(src)/../include

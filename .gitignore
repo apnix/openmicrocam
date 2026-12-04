@@ -1,0 +1,19 @@
+/target
+/stage/
+*.o
+__pycache__/
+# kernel module build output
+*.ko
+*.mod.c
+.*.cmd
+.tmp_versions/
+modules.order
+Module.symvers
+# user library build output
+/libs/*/*.so
+/microcam.env
+# generated at build time from your camera's dump
+/kmods/g_webcam/yz_desc.h
+/kmods/microcam-mhal/blocks/isp/iq/fallback.inc
+/kmods/microcam-mhal/blocks/isp/iq/fallback.inc.tmp
+/work/

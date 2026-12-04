@@ -1,0 +1,3 @@
+microcam-shadow — the bridge that lets a user-space process act as an MI module, for the YIZHAN 4K microscope camera (SigmaStar SSC8836 / Mercury6), in place of mi_shadow.ko
+
+Licence: MIT No Attribution (../../LICENSE) or, at your choice, the GNU General Public License version 2 (../COPYING).

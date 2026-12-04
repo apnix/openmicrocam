@@ -1,0 +1,772 @@
+// SPDX-License-Identifier: MIT-0 OR GPL-2.0
+/*
+ * The YIZHAN 4K camera (SigmaStar SSC8836, Mercury6) for our kernel, appended to its zImage: the stock U-Boot hands
+ * the kernel ATAGs only, and the kernel ignores them, so this tree alone gives the memory and the command line.
+ * The addresses, interrupts and clock rates are the stock board.dtb's (docs/firmware/components/kernel-platform.md §4,
+ * §7, §14), and so is the architected timer's always-on (§4.3). For now only the CPUs and their start, the GICv3, the
+ * main interrupt controller, the architected timer, the console UART, the watchdog, the RTC, the clocks, the MIU-pipe
+ * barrier, BDMA, the MIU, msys, the pads with their GPIO lines, the SD host, the USB device port, mhal's sensor input
+ * (VIF), HDMI transmitter and audio blocks, the core voltage rails and the boot reservations (the media heap, the logo).
+ * LOG_BASE, LOG_SIZE (from build.sh): the camera's log, the 1 MiB at the top of the DRAM; Linux has the rest.
+ */
+/dts-v1/;
+#include <dt-bindings/clock/mercury6-clkgen.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#define STRING_(...) #__VA_ARGS__
+#define STRING(...) STRING_(__VA_ARGS__)
+
+/ {
+	model = "YIZHAN 4K microscope camera (SigmaStar SSC8836)";
+	compatible = "sstar,mercury6";
+	#address-cells = <1>;
+	#size-cells = <1>;
+	interrupt-parent = <&gic>;
+
+	chosen {
+		/* the release kernel's root: the flash's rootfs region (kernel/build.sh DIR release) */
+#if defined(REHEARSAL)
+/* the rehearsal from a microSD card (kernel/trial.py rehearsal): the release kernel with no flash device, the set's
+ * rootfs and miservice images in RAM as the first two MTD devices (below), customer's after them; build.sh gives
+ * SPAN_BASE and each image's base and length, kernel/trial.py the values */
+#define ROOT_ARGS root=/dev/mtdblock0 rootfstype=squashfs ro phram.phram=customer,CUSTOMER_BASE,CUSTOMER_LEN,0x10000
+#elif defined(ROOT_FLASH)
+#define ROOT_ARGS root=/dev/mtdblock2 rootfstype=squashfs ro
+#else
+#define ROOT_ARGS
+#endif
+		/* the camera's log from the kernel's setup on, every message (loglevel first: the log takes the buffer as
+		 * soon as it starts), each initcall named as it runs; the UART from its driver on. No earlycon: a boot
+		 * console cannot register after the log, a real console. A task blocked or a CPU spinning for 20 s logs its
+		 * stack, within the 60 s the trial's watchdog gives a boot that never reaches /init (the blocked task's 20 s
+		 * is camera_defconfig's: a sysctl given here would take effect only after the boot frees its init memory) */
+		bootargs = STRING(loglevel=8 microcam_log=LOG_BASE,LOG_SIZE microcam_log.uart=8 console=ttyS0,115200 initcall_debug
+			softlockup_all_cpu_backtrace=1 ROOT_ARGS);
+		stdout-path = "serial0";
+	};
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	memory@20000000 {
+		device_type = "memory";
+		reg = <0x20000000 (LOG_BASE - 0x20000000)>;
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* The media heap, named as the vendor's: the MIU MMU's window serves it to the devices and, above 4 GiB,
+		 * to the CPU; out of Linux's linear map, as the vendor kernel removes it from memblock. Its place and size
+		 * are the stock kernel's for the installer's boot line: mma_heap sz 0xB000000, the highest free range
+		 * below the logo. */
+		mma_heap_name0@24700000 {
+			compatible = "sstar,mma-heap";
+#ifdef REHEARSAL
+			/* the rehearsal's images take the heap's top */
+			reg = <0x24700000 (SPAN_BASE - 0x24700000)>;
+#else
+			reg = <0x24700000 0xb000000>;
+#endif
+			no-map;
+		};
+#ifdef REHEARSAL
+		rehearsal-images {
+			reg = <SPAN_BASE (0x2f700000 - SPAN_BASE)>;
+			no-map;
+		};
+#endif
+
+		/* the boot logo U-Boot keeps on the HDMI output (its bootargs' mmap_reserved fb); fbdev gives it back */
+		fb@2f700000 {
+			reg = <0x2f700000 0x800000>;
+		};
+	};
+
+#ifdef REHEARSAL
+	rootfs-image {
+		compatible = "phram";
+		reg = <ROOTFS_BASE ROOTFS_LEN>;
+		label = "rootfs";
+	};
+
+	miservice-image {
+		compatible = "phram";
+		reg = <MISERVICE_BASE MISERVICE_LEN>;
+		label = "miservice";
+	};
+#endif
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0>;
+			clocks = <&cpupll>;
+		};
+
+		cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <1>;
+			clocks = <&cpupll>;
+		};
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>,
+			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_LOW)>;
+		/* the boot loaders leave CNTFRQ 0 on both CPUs (read on 7.3), so the rate is given here */
+		clock-frequency = <6000000>;
+		arm,cpu-registers-not-fw-configured;
+		always-on;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+		/* every bus master sees the DRAM through the MIU, at its physical address less 0x20000000 */
+		dma-ranges = <0x0 0x20000000 0x10000000>;
+
+		/* one redistributor per CPU, 0x20000 apart: CPU0 at 0x16040000, CPU1 at 0x16060000; the region covers
+		 * both, since the driver walks the frames to the one marked last */
+		gic: interrupt-controller@16000000 {
+			compatible = "arm,gic-v3";
+			reg = <0x16000000 0x20000>, <0x16040000 0x40000>;
+			#interrupt-cells = <3>;
+			interrupt-controller;
+			#redistributor-regions = <1>;
+			redistributor-stride = <0x0 0x20000>;
+		};
+
+		/* the PM block's watchdog, counting the crystal; armed at its probe with the boot's period, above the
+		 * longest time from the probe to the first opener (microcamd, the rescue's /init) */
+		watchdog@1f006000 {
+			compatible = "mstar,msc313e-wdt";
+			reg = <0x1f006000 0x40>;
+			clocks = <&clkgen MERCURY6_CLK_XTALI_12M>;
+			timeout-sec = <60>;
+		};
+
+		/* the PM block's three timers, SPIs 128, 129, 131; mi_sys runs its 1 ms tick on the first (the video
+		 * decoder's timer, user pictures) */
+		timer@1f006040 {
+			compatible = "sstar,timer";
+			reg = <0x1f006040 0x40>, <0x1f006080 0x40>, <0x1f0060c0 0x40>;
+			interrupt-parent = <&intc_fiq>;
+			interrupts = <GIC_SPI (128 - 128) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (129 - 128) IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI (131 - 128) IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		rtc@1f006800 {
+			compatible = "sstar,mercury6-rtc";
+			reg = <0x1f006800 0x200>;
+		};
+
+		/* the remote's NEC receiver on the pad PM_IRIN, counting the crystal's 12 MHz; SPI 139 (its RC5 decoder's,
+		 * SPI 132, is not used) */
+		ir@1f007a00 {
+			compatible = "sstar,mercury6-ir";
+			reg = <0x1f007a00 0x200>;
+			interrupt-parent = <&intc_fiq>;
+			interrupts = <GIC_SPI (139 - 128) IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clkgen MERCURY6_CLK_IR>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&ir_pad>;
+		};
+
+		/* the SPI NOR flash: the serial programmer (bank 0x0016), the window's read command (bank 0x0017), the
+		 * RIU serial interface that hands the pins to the window (bank 0x0008), the read window; its partitions
+		 * from the MXP table the boot loaders read */
+		spi@1f002c00 {
+			compatible = "sstar,mercury6-flash";
+			reg = <0x1f002c00 0x200>, <0x1f002e00 0x200>, <0x1f001000 0x200>, <0x14000000 0x1000000>;
+			reg-names = "programmer", "window-control", "serial-interface", "window";
+#ifdef REHEARSAL
+			/* no flash device in the rehearsal: nothing can write it */
+			status = "disabled";
+#endif
+			/* a page to program reaches the programmer through BDMA channel 0 */
+			dmas = <&bdma 0>;
+			dma-names = "page";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			flash@0 {
+				compatible = "jedec,spi-nor";
+				reg = <0>;
+				/* read by FAST_READ (0x0B), as the stock system reads it */
+				m25p,fast-read;
+
+				partitions {
+					compatible = "sstar,mxp-partitions";
+				};
+			};
+		};
+
+		/* BDMA (bank 0x1002): four channels, 0x20 registers apart, one interrupt each */
+		bdma: dma-controller@1f200400 {
+			compatible = "sstar,mercury6-bdma";
+			reg = <0x1f200400 0x200>;
+			interrupt-parent = <&intc_a>;
+			interrupts = <GIC_SPI (72 - 32) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (73 - 32) IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI (93 - 32) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (94 - 32) IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&clkgen MERCURY6_CLK_BDMA>;
+			#dma-cells = <1>;
+		};
+
+		/* the MIU (banks 0x1010-0x1013) and its PLL (bank 0x1031): protection, the device window's MMU, the
+		 * arbiter; interrupts: a protection hit, an MMU fault */
+		miu@1f202000 {
+			compatible = "sstar,miu";
+			reg = <0x1f202000 0x800>, <0x1f206200 0x200>;
+			interrupt-parent = <&intc_a>;
+			interrupts = <GIC_SPI (81 - 32) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (46 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		/* where the second CPU is told its start address and let go */
+		smpctrl@1f204000 {
+			compatible = "mstar,smpctrl";
+			reg = <0x1f204000 0x100>;
+		};
+
+		/* the CPU PLL: its rate is the reference × 2^23 over the frequency word at 1032.60 / .61 */
+		cpupll: clock@1f206400 {
+			compatible = "mstar,msc313-cpupll";
+			reg = <0x1f206400 0x200>;
+			#clock-cells = <0>;
+			clocks = <&clkgen MERCURY6_CLK_MPLL_432M>;
+		};
+
+		/* the clock generator: banks 0x1038, 0x000E (PM) and 0x1133; the codec's PLL, bank 0x1036, read for its rate */
+		clkgen: clock-controller@1f207000 {
+			compatible = "sstar,mercury6-clkgen";
+			reg = <0x1f207000 0x200>, <0x1f001c00 0x200>, <0x1f226600 0x200>, <0x1f206c00 0x200>;
+			#clock-cells = <1>;
+		};
+
+		/* the MIU pipe's flush, the memory barrier before a DMA device reads what a CPU wrote */
+		l3bridge@1f204400 {
+			compatible = "mstar,l3bridge";
+			reg = <0x1f204400 0x200>;
+		};
+
+		/* The SoC's main interrupt controller: in front of the GIC's SPIs 32-159, one line each, it masks a line
+		 * and turns an active-low one high. SPIs 0-31 reach the GIC directly. SPIs 32-95 have their mask and
+		 * polarity words in bank 0x1009, SPIs 96-127 in bank 0x1015; SPIs 128-159, the SoC's FIQ group, in bank
+		 * 0x1009 too, with a word that clears a latched request. A device names its line as the SPI number less
+		 * the first SPI of its controller. */
+		intc_a: interrupt-controller@1f201350 {
+			compatible = "mstar,mst-intc";
+			reg = <0x1f201350 0x20>;
+			interrupt-controller;
+			#interrupt-cells = <3>;
+			interrupt-parent = <&gic>;
+			mstar,irqs-map-range = <32 95>;
+			mstar,intc-no-eoi;
+		};
+
+		intc_b: interrupt-controller@1f202b50 {
+			compatible = "mstar,mst-intc";
+			reg = <0x1f202b50 0x20>;
+			interrupt-controller;
+			#interrupt-cells = <3>;
+			interrupt-parent = <&gic>;
+			mstar,irqs-map-range = <96 127>;
+			mstar,intc-no-eoi;
+		};
+
+		intc_fiq: interrupt-controller@1f201310 {
+			compatible = "mstar,mst-intc";
+			reg = <0x1f201310 0x30>;
+			interrupt-controller;
+			#interrupt-cells = <3>;
+			interrupt-parent = <&gic>;
+			mstar,irqs-map-range = <128 159>;
+		};
+
+		/* the 163 pads, each also the GPIO line of its number; the banks the pad tables name: PM sleep, PM SAR,
+		 * PM pads, chip top, pad routing, pad GPIO, the two USB PHYs, the two ETH PHY banks */
+		pinctrl: pinctrl@1f001c00 {
+			compatible = "sstar,mercury6-pinctrl";
+			reg = <0x1f001c00 0x200>, <0x1f002800 0x200>, <0x1f007e00 0x200>, <0x1f203c00 0x200>,
+			      <0x1f207800 0x200>, <0x1f207c00 0x200>, <0x1f284200 0x200>, <0x1f285200 0x200>,
+			      <0x1f2a2a00 0x200>, <0x1f2a2c00 0x200>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			gpio-ranges = <&pinctrl 0 0 163>;
+
+			ir_pad: ir-pad {
+				mux {
+					function = "pm_ir_in_mode";
+					groups = "pm_ir_in_mode_1";
+				};
+			};
+
+			/* the microSD slot's pads (SD0) in SD mode, the outputs of the clock, command and data pads off; and
+			 * powered off: those pads GPIO outputs, low. Their pull is not settable; the detect pad's is up */
+			sd0_on: sd0-on {
+				mux {
+					function = "sd0_mode";
+					groups = "sd0_mode_1";
+				};
+				pads {
+					pins = "SD0_CLK", "SD0_CMD", "SD0_D0", "SD0_D1", "SD0_D2", "SD0_D3";
+					output-disable;
+				};
+				cdz {
+					pins = "SD0_CDZ";
+					bias-pull-up;
+				};
+			};
+
+			sd0_off: sd0-off {
+				pads {
+					pins = "SD0_CLK", "SD0_CMD", "SD0_D0", "SD0_D1", "SD0_D2", "SD0_D3";
+					output-low;
+				};
+				cdz {
+					pins = "SD0_CDZ";
+					bias-pull-up;
+				};
+			};
+
+			/* the MIPI sensor on sensor pad 0: its clock and four data lanes on SR0_IO02–IO11, its control pads
+			 * SR0_IO15–IO17; the lanes' pads without pull and digital input, as the VIF leaves them on 4.9
+			 * (mhal-vif §6.1) */
+			sr0_mipi: sr0-mipi {
+				mipi {
+					function = "sr00_mipi_mode";
+					groups = "sr00_mipi_mode_1";
+				};
+				ctrl {
+					function = "sr00_ctrl_mode";
+					groups = "sr00_ctrl_mode_1";
+				};
+				lanes {
+					pins = "SR0_IO02", "SR0_IO03", "SR0_IO04", "SR0_IO05", "SR0_IO06", "SR0_IO07", "SR0_IO08",
+					       "SR0_IO09", "SR0_IO10", "SR0_IO11";
+					bias-disable;
+					input-disable;
+				};
+			};
+
+			/* the sensor's I2C bus, port 1 on SR0_IO18 / IO19 */
+			i2c1_pads: i2c1 {
+				mux {
+					function = "i2c1_mode";
+					groups = "i2c1_mode_3";
+				};
+			};
+		};
+
+		/* the SD host (kmods/microcam-sdmmc): of its IPs only IP 0 has a slot here, the microSD socket on the SD0
+		 * pads, its power switched by SD_GPIO0 (low: on), its card in when SD0_CDZ reads 0; the IPs' interrupts
+		 * SPI 50 and 51, the detect pad's SPI 151; their clocks IP by IP. The properties after slotnum are the stock
+		 * board's for slot 0 (kernel-drivers §5.1.2) */
+		sdmmc {
+			compatible = "sstar,sdmmc";
+			interrupts-extended = <&intc_a GIC_SPI (50 - 32) IRQ_TYPE_LEVEL_HIGH>,
+					      <&intc_a GIC_SPI (51 - 32) IRQ_TYPE_LEVEL_HIGH>,
+					      <&intc_fiq GIC_SPI (151 - 128) IRQ_TYPE_EDGE_FALLING>;
+			interrupt-names = "mie0_irq", "mie1_irq", "cdz_slot0_irq";
+			clocks = <&clkgen MERCURY6_CLK_SD>, <&clkgen MERCURY6_CLK_SDIO>;
+			pinctrl-names = "slot0", "slot0-off";
+			pinctrl-0 = <&sd0_on>;
+			pinctrl-1 = <&sd0_off>;
+			pwr-gpios = <&pinctrl 145 GPIO_ACTIVE_LOW>;
+			cd-gpios = <&pinctrl 25 GPIO_ACTIVE_LOW>;
+			slotnum = <1>;
+			revcdz = <0>;
+			slot-ip-orders = <0>;
+			slot-pad-orders = <0>;
+			slot-max-clks = <200000000>;
+			slot-intcdzs = <1>;
+			slot-support-sd30 = <1>;
+			slot-fakecdzs = <0>;
+			slot-pwr-off-delay = <30>;
+			slot-pwr-on-delay = <1>;
+			slot-sdio-use = <0>;
+			slot-removable = <1>;
+			slot-clk-driving = <3>;
+			slot-cmd-driving = <3>;
+			slot-data-driving = <3>;
+		};
+
+		/* the sensor's I2C bus (kmods/microcam-i2c): port 1, the stock board's i2c1 — its bank, then the pad routing
+		 * and clock generator banks every port is given there; DMA on, as the stock driver takes it for a port
+		 * other than 0 */
+		i2c@1f223200 {
+			compatible = "sstar,i2c";
+			reg = <0x1f223200 0x200>, <0x1f207800 0x200>, <0x1f207000 0x200>;
+			clocks = <&clkgen MERCURY6_CLK_MIIC1>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c1_pads>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			i2c-group = <1>;
+		};
+
+		/* the 16550 registers 8 bytes apart, a DesignWare-like status register after them; SPI 66 */
+		uart0: serial@1f221000 {
+			compatible = "sstar,mercury6-uart";
+			reg = <0x1f221000 0x100>;
+			reg-shift = <3>;
+			clocks = <&clkgen MERCURY6_CLK_UART0>;
+			interrupt-parent = <&intc_a>;
+			interrupts = <GIC_SPI (66 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		/* the USB device port's controller (kmods/udc-msb250x), its registers where the driver is built to reach
+		 * them; SPI 64 */
+		udc {
+			compatible = "sstar,infinity-udc";
+			interrupt-parent = <&intc_a>;
+			interrupts = <GIC_SPI (64 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		};
+	};
+
+	/* msys (kmods/microcam-msys): /dev/msys, the mstar class, DMEM; the RIU window it reads the chip's registers
+	 * through (mapped, not claimed: every driver of the SoC has its banks there) and BDMA's channels 1 and 2 for its
+	 * DMA calls. Outside the bus: a DMEM buffer's DMA address is its physical address */
+	msys@1f000000 {
+		compatible = "sstar,msys";
+		reg = <0x1f000000 0x400000>;
+		dmas = <&bdma 1>, <&bdma 2>;
+		dma-names = "fill", "copy";
+	};
+
+	/* the core voltage rails (kmods/microcam-voltage): each regulator's level from one VID pin, low 900 mV, high
+	 * 1000 mV (the stock board.dtb's cpu_power and core_power); its dla_power names core_power's pin again and
+	 * never probes there, so it is left out */
+	cpu_power {
+		compatible = "sstar,voltage-ctrl";
+		vid-gpios = <&pinctrl 10 GPIO_ACTIVE_HIGH>;	/* PAD_PM_GPIO4 */
+		vid-voltages = <900 1000>;
+		init-voltage = <900>;
+	};
+
+	core_power {
+		compatible = "sstar,voltage-ctrl";
+		vid-gpios = <&pinctrl 11 GPIO_ACTIVE_HIGH>;	/* PAD_PM_GPIO5 */
+		vid-voltages = <900 1000>;
+		init-voltage = <900>;
+	};
+
+	/* mhal's sensor input, VIF (kmods/microcam-mhal): SPI 89; the pads of a sensor pad and bus in the state named
+	 * sr<pad>-<bus>, which DrvVif_SetIOPad selects; only sensor pad 0's MIPI is wired. Its MCLK rates the stock
+	 * board.dtb's: 37.125 MHz on sensor pads 0–2 */
+	vif {
+		compatible = "sstar,vif";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (89 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		pinctrl-names = "sr0-mipi";
+		pinctrl-0 = <&sr0_mipi>;
+		vif_sr0_mclk_37p125 = <1>;
+		vif_sr1_mclk_37p125 = <1>;
+		vif_sr2_mclk_37p125 = <1>;
+		clocks = <&clkgen MERCURY6_CLK_SR00_MCLK>, <&clkgen MERCURY6_CLK_SR1_MCLK>,
+			 <&clkgen MERCURY6_CLK_SR01_MCLK>, <&clkgen MERCURY6_CLK_SR2_MCLK>;
+		clock-names = "sr00_mclk", "sr1_mclk", "sr01_mclk", "sr2_mclk";
+	};
+
+	/* mhal's sensor interface (kmods/microcam-mhal): the I2C bus of each sensor pad; only pad 0 is wired, its sensor
+	 * on port 1 (the stock board.dtb's sensorif_grp0_i2c) */
+	sensorif {
+		compatible = "sstar,sensorif";
+		sensorif_grp0_i2c = <1>;
+	};
+
+	/* mhal's HDMI transmitter (kmods/microcam-mhal): its 432 MHz clock; the sink's DDC bus bit-banged on the
+	 * HDMITX_SDA and HDMITX_SCL pads (i2c_sw), the hot-plug pin HDMITX_HPD polled (no hpd_irq) */
+	hdmitx {
+		compatible = "sstar,hdmitx";
+		clocks = <&clkgen MERCURY6_CLK_DISP_432>;
+		clock-names = "disp_432";
+		i2c_id = <0>;
+		i2c_sw = <1>;
+		hpd-gpios = <&pinctrl 131 GPIO_ACTIVE_HIGH>;
+		sda-gpios = <&pinctrl 132 GPIO_ACTIVE_HIGH>;
+		scl-gpios = <&pinctrl 133 GPIO_ACTIVE_HIGH>;
+	};
+
+	/* mhal's audio block (kmods/microcam-mhal): SPI 74, its clock; the amplifier power of channel 0 on SAR_GPIO0,
+	 * of channel 1 on SAR_GPIO3, both high: on. The I2S and digital microphone pads are not wired here, so the
+	 * node has no pin states; the rest are the stock board.dtb's (audio.md §5.6) */
+	sound {
+		compatible = "sstar,audio";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (74 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_BACH>;
+		amp-gpios = <&pinctrl 21 GPIO_ACTIVE_HIGH>, <&pinctrl 24 GPIO_ACTIVE_HIGH>;
+		keep-i2s-clk = <0>;
+		i2s-pcm = <0>;
+		adc23-mode = <1>;
+		i2s-rx-tdm-ws-pgm = <0>;
+		i2s-rx-tdm-ws-width = <0>;
+		i2s-rx-tdm-ws-inv = <0>;
+		i2s-rx-tdm-ch-swap = <0 0>;
+		i2s-tx-tdm-ws-pgm = <0>;
+		i2s-tx-tdm-ws-width = <0>;
+		i2s-tx-tdm-ws-inv = <0>;
+		i2s-tx-tdm-ch-swap = <0 0>;
+		i2s-tx-tdm-active-slot = <3>;
+		dmic-bck-mode-8k = <7>;
+		dmic-bck-mode-16k = <12>;
+		dmic-bck-mode-32k = <15>;
+		dmic-bck-mode-48k = <16>;
+	};
+
+	/*
+	 * The other mhal blocks (kmods/microcam-mhal) whose clocks are the clock generator's: each block's node with the
+	 * compatible it looks up and its clocks, in the order and under the names the block takes them by; registers,
+	 * interrupts and the other properties the stock board.dtb's. The block sets a clock's source and gate through
+	 * the clock framework; a clock's source is chosen by its position or by a rate.
+	 */
+	isp {
+		compatible = "isp";
+		io_phy_addr = <0x1f000000>;
+		banks = <0x1302>;
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (57 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_ISP>;
+		clock-frequency-index = <5>;
+	};
+
+	/* the ISP's two platform drivers without clocks, as the stock board.dtb has them: ispmid makes /dev/ispmid and
+	 * /dev/isp_fe, the 3A library's frame events; ispscl takes the ISP scaler's interrupt */
+	ispmid {
+		compatible = "sstar,ispmid";
+	};
+
+	ispscl {
+		compatible = "sstar,ispscl";
+		interrupt-parent = <&intc_b>;
+		interrupts = <GIC_SPI (113 - 96) IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	/* the MIPI receivers 0-3 (sensor pads 0-3) with their lanes as the board wires them; each receiver's clocks
+	 * LP-TX, MAC and ns */
+	csi {
+		compatible = "sstar,csi";
+		io_phy_addr = <0x1f000000>;
+		banks = <0x153b 0x153c 0x153d 0x1543 0x1544 0x1545 0x1538 0x1539 0x153a 0x1540 0x1541 0x1542 0x1038
+			 0x153e 0x1546>;
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (65 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_CSI_MAC_LPTX_TOP_I_M00>, <&clkgen MERCURY6_CLK_CSI_MAC_TOP_I_M00>,
+			 <&clkgen MERCURY6_CLK_NS_TOP_I_M00>, <&clkgen MERCURY6_CLK_CSI_MAC_LPTX_TOP_I_M01>,
+			 <&clkgen MERCURY6_CLK_CSI_MAC_TOP_I_M01>, <&clkgen MERCURY6_CLK_NS_TOP_I_M01>,
+			 <&clkgen MERCURY6_CLK_CSI_MAC_LPTX_TOP_I_M10>, <&clkgen MERCURY6_CLK_CSI_MAC_TOP_I_M10>,
+			 <&clkgen MERCURY6_CLK_NS_TOP_I_M10>, <&clkgen MERCURY6_CLK_CSI_MAC_LPTX_TOP_I_M11>,
+			 <&clkgen MERCURY6_CLK_CSI_MAC_TOP_I_M11>, <&clkgen MERCURY6_CLK_NS_TOP_I_M11>;
+		clock-names = "csi_mac_lptx_top_i_m00", "csi_mac_top_i_m00", "ns_top_i_m00",
+			      "csi_mac_lptx_top_i_m01", "csi_mac_top_i_m01", "ns_top_i_m01",
+			      "csi_mac_lptx_top_i_m10", "csi_mac_top_i_m10", "ns_top_i_m10",
+			      "csi_mac_lptx_top_i_m11", "csi_mac_top_i_m11", "ns_top_i_m11";
+		csi_sr0_lane_num = <4>;
+		csi_sr1_lane_num = <2>;
+		csi_sr2_lane_num = <2>;
+		csi_sr3_lane_num = <2>;
+		csi_sr0_lane_select = <2 4 3 1 0>;
+		csi_sr1_lane_select = <2 1 0>;
+		csi_sr2_lane_select = <2 1 0>;
+		csi_sr3_lane_select = <2 1 0>;
+		csi_sr0_lane_pn_swap = <1 1 1 1 1>;
+		csi_sr1_lane_pn_swap = <1 1 1>;
+		csi_sr2_lane_pn_swap = <1 1 1>;
+		csi_sr3_lane_pn_swap = <1 1 1>;
+	};
+
+	/* the video encoder: the core, the second core and the bus clocks; the stock names the first one only */
+	venc@1f345200 {
+		compatible = "sstar,venc";
+		reg = <0x1f345200 0x800>, <0x1f2c5200 0x100>, <0x1f203c00 0x100>, <0x1f207800 0x100>, <0x1f2c5200 0x100>;
+		reg-names = "vpu-bit", "venc-brige", "hw-uart0", "hw-uart1", "venc-gp";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (53 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "mhe-irq";
+		clocks = <&clkgen MERCURY6_CLK_VHE>, <&clkgen MERCURY6_CLK_MFE>, <&clkgen MERCURY6_CLK_VEN_AXI>;
+		clock-names = "CKG_venc";
+	};
+
+	jpe@1f2c4000 {
+		compatible = "sstar,cedric-jpe";
+		reg = <0x1f2c4000 0x100>;
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (61 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "jpe-irq0";
+		clocks = <&clkgen MERCURY6_CLK_JPE>;
+		clock-names = "CKG_jpe";
+		clk-select = <0>;
+	};
+
+	jpd@1f2c4400 {
+		compatible = "sstar,njpd";
+		reg = <0x1f2c4400 0x100>;
+		EOI = <0>;
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (76 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_NJPD>;
+		clock-names = "CKG_jpd";
+	};
+
+	ge0 {
+		compatible = "sstar,ge0";
+		interrupt-parent = <&intc_b>;
+		interrupts = <GIC_SPI (118 - 96) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_GE>;
+		clock-names = "CKG_ge";
+	};
+
+	/* the command queues: the rate of the register bus's clock times their timeouts */
+	cmdq0 {
+		compatible = "sstar,cmdq0";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (49 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MCU>;
+	};
+
+	cmdq1 {
+		compatible = "sstar,cmdq1";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (49 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MCU>;
+	};
+
+	cmdq2 {
+		compatible = "sstar,cmdq2";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (49 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MCU>;
+	};
+
+	cmdq3 {
+		compatible = "sstar,cmdq3";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (49 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MCU>;
+	};
+
+	cmdq4 {
+		compatible = "sstar,cmdq4";
+		interrupt-parent = <&intc_b>;
+		interrupts = <GIC_SPI (119 - 96) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MCU>;
+	};
+
+	cmdq5 {
+		compatible = "sstar,cmdq5";
+		interrupt-parent = <&intc_b>;
+		interrupts = <GIC_SPI (119 - 96) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MCU>;
+	};
+
+	cmdq6 {
+		compatible = "sstar,cmdq6";
+		interrupt-parent = <&intc_b>;
+		interrupts = <GIC_SPI (119 - 96) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MCU>;
+	};
+
+	cmdq7 {
+		compatible = "sstar,cmdq7";
+		interrupt-parent = <&intc_b>;
+		interrupts = <GIC_SPI (119 - 96) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MCU>;
+	};
+
+	ldc@1f25e000 {
+		compatible = "sstar,ldc";
+		reg = <0x1f25e000 0x100>, <0x1f25e200 0x100>;
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (75 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_LDCFEYE>;
+		clock-names = "ldcfeye";
+	};
+
+	/* the scaler: its four interrupts, and fclk1 */
+	vpe {
+		compatible = "sigmastar,vpe";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (52 - 32) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (90 - 32) IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI (91 - 32) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (95 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_FCLK1>;
+		clock-names = "fclk1";
+	};
+
+	dip {
+		compatible = "sstar,dip";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (95 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_FCLK1>;
+	};
+
+	/* the display: the four clocks the stock gives it, then the pixel clocks of devices 0 and 1 and the DSI clock
+	 * it sets in the generator itself */
+	disp {
+		compatible = "sstar,disp";
+		interrupt-parent = <&intc_b>;
+		interrupts = <GIC_SPI (99 - 96) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (103 - 96) IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI (100 - 96) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (104 - 96) IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI (106 - 96) IRQ_TYPE_LEVEL_HIGH>, <GIC_SPI (108 - 96) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MOP0>, <&clkgen MERCURY6_CLK_MOP1>, <&clkgen MERCURY6_CLK_DISP_432>,
+			 <&clkgen MERCURY6_CLK_DISP_216>, <&clkgen MERCURY6_CLK_DISP_PIXEL_0>,
+			 <&clkgen MERCURY6_CLK_DISP_PIXEL_1>, <&clkgen MERCURY6_CLK_MIPI_TX_DSI>;
+		clock-names = "mop0", "mop1", "disp_432", "disp_216", "disp_pixel_0", "disp_pixel_1", "mipi_tx_dsi";
+	};
+
+	/* the OSD's palette clocks; the first position unused */
+	gop {
+		compatible = "sigmastar,gop";
+		clocks = <0>, <&clkgen MERCURY6_CLK_FCLK1>, <&clkgen MERCURY6_CLK_LDCFEYE>;
+	};
+
+	mipitx_csi {
+		compatible = "sstar,mipitx";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (86 - 32) IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkgen MERCURY6_CLK_MIPI_TX_CSI>;
+		clock-names = "CLK_mipi_tx_csi";
+	};
+
+	/* the IPU: its core and FIFO clocks, which the stock sets in the generator itself, and the rates of its PLL
+	 * the stock node lists, 300 to 1000 MHz at 1 V (kernel-platform §14), from which microcam_ipu takes 900 MHz */
+	ipu {
+		compatible = "sstar,ipu";
+		clocks = <&clkgen MERCURY6_CLK_IPU>, <&clkgen MERCURY6_CLK_IPUFF>;
+		clock-names = "ipu", "ipuff";
+		operating-points-v2 = <&ipu_opps>;
+	};
+
+	/* the IPU's mailbox to the CPU: SPI 85, the interrupt by which its firmware answers (microcam_ipu) */
+	dla {
+		compatible = "sstar,dla";
+		interrupt-parent = <&intc_a>;
+		interrupts = <GIC_SPI (85 - 32) IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	ipu_opps: opp-table-ipu {
+		compatible = "operating-points-v2";
+
+		opp-300000000 { opp-hz = /bits/ 64 <300000000>; opp-microvolt = <1000000>; };
+		opp-400000000 { opp-hz = /bits/ 64 <400000000>; opp-microvolt = <1000000>; };
+		opp-500000000 { opp-hz = /bits/ 64 <500000000>; opp-microvolt = <1000000>; };
+		opp-600000000 { opp-hz = /bits/ 64 <600000000>; opp-microvolt = <1000000>; };
+		opp-700000000 { opp-hz = /bits/ 64 <700000000>; opp-microvolt = <1000000>; };
+		opp-800000000 { opp-hz = /bits/ 64 <800000000>; opp-microvolt = <1000000>; };
+		opp-900000000 { opp-hz = /bits/ 64 <900000000>; opp-microvolt = <1000000>; };
+		opp-1000000000 { opp-hz = /bits/ 64 <1000000000>; opp-microvolt = <1000000>; };
+	};
+};

@@ -1,0 +1,5 @@
+# The Mercury6 msys (/dev/msys, DMEM, the mstar class, the DMA calls) in place of the stock kernel's built-in one;
+# build: ../build-ko.sh .
+obj-m := microcam_msys.o
+microcam_msys-y := msys_drv.o msys_ioctl.o msys_dmem.o msys_dma.o
+ccflags-y += -march=armv7-a -I$(src)/../include

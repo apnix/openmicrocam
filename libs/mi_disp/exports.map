@@ -1,0 +1,9 @@
+{
+    global:
+        MI_DISP_*;
+        mi_disp_*;
+        _mi_disp_*;
+        sstar_mi_so_version_string;
+    local:
+        *;
+};

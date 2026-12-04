@@ -1,0 +1,14 @@
+g_webcam — the USB device of the YIZHAN 4K camera (SigmaStar SSC8836 / Mercury6): RNDIS, UVC and mass storage
+
+Licence: GNU General Public License version 2, the text in ../COPYING.
+
+Ours (OpenMicroCam): webcam.c, webcam_linux.h, uvc_formats.c, Kbuild, build.sh, uvc.toml and gen_desc.py. The
+descriptor values in uvc.toml are the YIZHAN 4K camera's stock gadget's (facts of its USB interface), with our frame
+intervals, frame sizes and default format; the stock module is not part of this repository.
+
+The Linux kernel's, as in SigmaStar's Infinity6E 4.9 tree (github.com/tipoman9/sigmastar-infinity6e) — the interface of
+the camera's 4.9 gadget function modules, which this module calls; the authors' notices stand in the files:
+- linux-4.9/u_uvc.h, f_mass_storage.h, storage_common.h: headers of drivers/usb/gadget/function/, unchanged except
+  u_uvc.h (the include path of video.h, the stream name "4K Camera").
+- linux-4.9/include/uapi/linux/usb/video.h: the kernel's UVC definitions of that tree, unchanged.
+On 7.3 the module takes these headers from the kernel tree it is built against.

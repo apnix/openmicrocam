@@ -1,0 +1,1 @@
+{ global: MI_JPD_*; sstar_mi_so_version_string; local: *; };

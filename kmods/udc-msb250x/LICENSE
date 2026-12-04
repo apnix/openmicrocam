@@ -1,0 +1,8 @@
+udc-msb250x — the USB 2.0 device-controller driver of the YIZHAN 4K camera (SigmaStar SSC8836 / Mercury6)
+
+Licence: GNU General Public License version 2, the text in ../COPYING.
+
+Written for OpenMicroCam. The facts it uses — register addresses, bits and values, the order the controller and its PHY
+need — come from SigmaStar's GPL-2 MSB250x driver (Infinity6E 4.9, github.com/tipoman9/sigmastar-infinity6e,
+drivers/sstar/usb/gadget/udc/usb20; its Mercury6 header in the Infinity6C 5.10 tree, OpenIPC/linux) and from the
+camera's own module; the code, its structure, names and comments are ours.

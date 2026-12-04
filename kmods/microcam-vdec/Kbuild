@@ -1,0 +1,3 @@
+# The H.264 / H.265 decoder driver in place of the stock mi_vdec.ko; build: ../build-ko.sh .
+obj-m := microcam_vdec.o
+ccflags-y += -march=armv7-a -I$(src)/../include

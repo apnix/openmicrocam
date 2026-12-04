@@ -1,0 +1,4 @@
+# The video-input driver in place of the stock mi_vif.ko; build: ../build-ko.sh .
+obj-m := microcam_vif.o
+microcam_vif-y := vif_main.o vif_dev.o vif_task.o vif_proc.o
+ccflags-y += -march=armv7-a -I$(src)/../include

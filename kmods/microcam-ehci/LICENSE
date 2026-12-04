@@ -1,0 +1,7 @@
+GNU General Public License version 2 (see ../COPYING).
+
+Upstream Linux 4.9.227 EHCI core files (ehci.h, ehci-hcd.c, ehci-hub.c,
+ehci-mem.c, ehci-q.c, ehci-sched.c, ehci-sysfs.c, ehci-timer.c, ehci-dbg.c,
+m6_usb_hcd.h, m6_ehci_def.h) carry their original GPL-2.0 notices.
+Mercury6 platform glue and integration hooks (m6_ehci.h, m6_ehci.c) are
+written for OpenMicroCam under GPL-2.0.

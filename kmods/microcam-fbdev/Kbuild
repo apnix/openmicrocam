@@ -1,0 +1,4 @@
+# The Linux framebuffer on the display GOPs, in place of the stock fbdev.ko; build: ../build-ko.sh .
+obj-m := microcam_fbdev.o
+microcam_fbdev-y := main.o ini.o gop.o fbops.o ioctl.o cursor.o debug.o
+ccflags-y += -march=armv7-a -I$(src)/../include

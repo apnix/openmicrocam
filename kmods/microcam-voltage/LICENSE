@@ -1,0 +1,4 @@
+microcam-voltage — the core voltage rails of the YIZHAN 4K microscope camera (SigmaStar SSC8836 / Mercury6): the
+VID pins of each rail and the demands of the system's parts, in place of the stock kernel's built-in voltage-ctrl
+
+Licence: MIT No Attribution (../../LICENSE) or, at your choice, the GNU General Public License version 2 (../COPYING).

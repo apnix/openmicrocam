@@ -1,0 +1,3 @@
+microcam-common — the MI modules' device frame of the YIZHAN 4K camera (SigmaStar SSC8836 / Mercury6), in place of its stock mi_common.ko
+
+Licence: MIT No Attribution (../../LICENSE) or, at your choice, the GNU General Public License version 2 (../COPYING).

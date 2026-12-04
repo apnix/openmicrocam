@@ -1,0 +1,5 @@
+# The Mercury6 MIU (memory protection, client names, the MMU of the device window) in place of the stock kernel's
+# built-in one; build: ../build-ko.sh .
+obj-m := microcam_miu.o
+microcam_miu-y := miu_drv.o miu_protect.o miu_mmu.o miu_arb.o miu_bw.o
+ccflags-y += -march=armv7-a -I$(src)/../include

@@ -1,0 +1,22 @@
+The camera's log built into the kernel: its object (kmods/microcam-log/microcam_log.c, put in drivers/misc by
+kernel/build.sh) and a permanent fixmap page through which it writes the log before the kernel can map memory.
+--- a/arch/arm/include/asm/fixmap.h
++++ b/arch/arm/include/asm/fixmap.h
+@@ -11,6 +11,7 @@
+ 
+ enum fixed_addresses {
+ 	FIX_EARLYCON_MEM_BASE,
++	FIX_MICROCAM_LOG,	/* the camera's log, a page at a time (drivers/misc/microcam_log.c) */
+ 	__end_of_permanent_fixed_addresses,
+ 
+ 	FIX_KMAP_BEGIN = __end_of_permanent_fixed_addresses,
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -33,6 +33,7 @@
+ obj-$(CONFIG_DS1682)		+= ds1682.o
+ obj-$(CONFIG_C2PORT)		+= c2port/
+ obj-$(CONFIG_HMC6352)		+= hmc6352.o
++obj-y				+= microcam_log.o
+ obj-y				+= eeprom/
+ obj-y				+= cb710/
+ obj-$(CONFIG_VMWARE_BALLOON)	+= vmw_balloon.o

@@ -1,0 +1,4 @@
+microcam-miu — the memory interface unit driver for the YIZHAN 4K microscope camera (SigmaStar SSC8836 / Mercury6):
+protection ranges, client names and the MMU of the device window, in place of the stock kernel's built-in one
+
+Licence: MIT No Attribution (../../LICENSE) or, at your choice, the GNU General Public License version 2 (../COPYING).

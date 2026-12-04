@@ -1,0 +1,3 @@
+microcam-log — the log of the YIZHAN 4K camera (SigmaStar SSC8836 / Mercury6) in RAM that a reset keeps: the kernel's messages and microcamd's lines
+
+Licence: MIT No Attribution (../../LICENSE) or, at your choice, the GNU General Public License version 2 (../COPYING).

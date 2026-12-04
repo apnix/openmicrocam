@@ -1,0 +1,104 @@
+# The camera's USB video class descriptors (UVC 1.0 control chain, three compressed formats), field by field. gen_desc.py
+# lays them out as the UVC specification orders their bytes and writes yz_desc.h; a field left out is 0. Bit masks of
+# controls are not here: the camera terminal and the processing unit advertise the controls microcamd serves
+# (crates/microcam-core/src/uvc_controls.rs), an extension unit advertises none.
+# The values are those of the YIZHAN 4K camera's stock gadget (g_webcam.ko, docs/firmware/components/usb-gadget.md
+# §4.3-4.4), with ours where marked: the frame-interval lists, the default frames, three MJPEG frame sizes nobody used
+# replaced by the window-crop sensor modes' sizes (bit rate w*h*160, as the stock 4K frame), and each frame's max_buffer.
+# max_buffer is the size of each of the gadget's frame buffers, which a stream's frame must fit (microcamd's encoder and
+# rate control keep to it): MJPEG w*h/2, at most w*h, at least 2 MiB — a stream's first frame comes at quality 90 —
+# and H.26x w*h/4, at least 512 KiB (an IDR is a fraction of an MJPEG frame). It is the MJPEG frame descriptor's
+# dwMaxVideoFrameBufferSize; a frame-based descriptor has no such field, the gadget gives it to the kernel and to
+# microcamd beside the descriptors.
+
+[control.header]
+uvc = 0x0100
+clock_hz = 48000000
+
+[control.camera]           # input terminal 1, the sensor
+id = 1
+type = 0x0201
+control_bytes = 3
+
+[control.processing]
+id = 3
+source = 1
+max_multiplier = 0x4000
+control_bytes = 2
+
+[[control.extension]]
+id = 6
+guid = "23e49ed0-1178-4f31-ae52-d2fb8a8d3b48"
+sources = [2]
+control_bytes = 2
+
+[[control.extension]]
+id = 2
+guid = "63610682-5070-49ab-b8cc-b3855e8d221d"
+sources = [2]
+control_bytes = 2
+
+[control.output]           # output terminal 7, the USB stream
+id = 7
+type = 0x0101
+source = 2
+
+[streaming]
+formats_declared = 5       # the stock header counts five formats and has a control byte for each; three follow it
+terminal = 7
+still_method = 2
+control_bytes = 1
+format_controls = [0, 4, 4, 4, 0]
+
+[streaming.colour]
+primaries = 1
+transfer = 1
+matrix = 4
+
+# Formats in index order, each with its frames in index order. intervals: 100 ns units, fastest first (ours: 4K at 45 fps
+# in MJPEG, 35 in H.264 and H.265, where the encoder tops out at ~36; 1080p at 120; the window-crop modes at 66 or 60).
+[[streaming.format]]
+codec = "MJPEG"
+default_frame = 1
+frames = [
+  { size = [3840, 2160], bitrate = [1327104000, 1327104000], max_buffer = 4147200, intervals = [222222, 333333, 1000000], default_interval = 222222 },
+  { size = [3840, 1600], bitrate = [983040000, 983040000], max_buffer = 3072000, intervals = [166666, 333333, 1000000], default_interval = 333333 },
+  { size = [1280, 720], bitrate = [147456000, 442368000], max_buffer = 921600, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+  { size = [1920, 1080], bitrate = [331776000, 995328000], max_buffer = 2073600, intervals = [83333, 166666, 333333], default_interval = 333333 },
+  { size = [2560, 1440], bitrate = [589824000, 589824000], max_buffer = 2097152, intervals = [151515, 333333, 1000000], default_interval = 333333 },
+  { size = [3840, 1440], bitrate = [884736000, 884736000], max_buffer = 2764800, intervals = [151515, 333333, 1000000], default_interval = 333333 },
+  { size = [2848, 1600], bitrate = [729088000, 729088000], max_buffer = 2278400, intervals = [166666, 333333, 1000000], default_interval = 333333 },
+]
+stills = [{ sizes = [[1920, 1080]], compression = [3] }, { sizes = [[3840, 2160]], compression = [3] }, { sizes = [[1280, 720]], compression = [3] }]
+
+[[streaming.format]]
+codec = "H264"
+bits_per_pixel = 16
+default_frame = 6
+variable_size = 1
+frames = [
+  { size = [320, 240], bitrate = [12288000, 36864000], max_buffer = 524288, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+  { size = [640, 480], bitrate = [49152000, 147456000], max_buffer = 524288, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+  { size = [1280, 720], bitrate = [147456000, 442368000], max_buffer = 524288, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+  { size = [1920, 1080], bitrate = [331776000, 995328000], max_buffer = 524288, intervals = [83333, 166666, 333333], default_interval = 333333 },
+  { size = [2560, 1440], bitrate = [589824000, 589824000], max_buffer = 921600, intervals = [151515, 333333, 1000000], default_interval = 333333 },
+  { size = [3840, 2160], bitrate = [1327104000, 1327104000], max_buffer = 2073600, intervals = [285714, 333333, 1000000], default_interval = 285714 },
+  { size = [424, 240], bitrate = [16281600, 16281600], max_buffer = 524288, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+]
+stills = [{ sizes = [[1920, 1080]], compression = [3] }]
+
+[[streaming.format]]
+codec = "H265"
+bits_per_pixel = 16
+default_frame = 1
+variable_size = 1
+frames = [
+  { size = [320, 240], bitrate = [12288000, 36864000], max_buffer = 524288, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+  { size = [640, 480], bitrate = [49152000, 147456000], max_buffer = 524288, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+  { size = [1280, 720], bitrate = [147456000, 442368000], max_buffer = 524288, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+  { size = [1920, 1080], bitrate = [331776000, 995328000], max_buffer = 524288, intervals = [83333, 166666, 333333], default_interval = 333333 },
+  { size = [2560, 1440], bitrate = [589824000, 589824000], max_buffer = 921600, intervals = [151515, 333333, 1000000], default_interval = 333333 },
+  { size = [3840, 2160], bitrate = [1327104000, 1327104000], max_buffer = 2073600, intervals = [285714, 333333, 1000000], default_interval = 333333 },
+  { size = [424, 240], bitrate = [16281600, 16281600], max_buffer = 524288, intervals = [333333, 666666, 1000000], default_interval = 333333 },
+]
+stills = [{ sizes = [[1920, 1080]], compression = [3] }]

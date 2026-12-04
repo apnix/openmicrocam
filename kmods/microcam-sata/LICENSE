@@ -1,0 +1,4 @@
+microcam-sata — the AHCI SATA host and PHY driver of the YIZHAN 4K microscope camera (SigmaStar SSC8836 / Mercury6),
+in place of its stock mdrv-sata-host.ko
+
+Licence: MIT No Attribution (../../LICENSE) or, at your choice, the GNU General Public License version 2 (../COPYING).

@@ -1,0 +1,3 @@
+# The audio input driver in place of mi_ai.ko; build: ../build-ko.sh .
+obj-m := microcam_ai.o
+ccflags-y += -march=armv7-a -I$(src)/../include

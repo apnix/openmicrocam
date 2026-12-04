@@ -1,0 +1,3 @@
+# The MIPI CSI-2 transmitter driver in place of mi_mipitx.ko; build: ../build-ko.sh .
+obj-m := microcam_mipitx.o
+ccflags-y += -march=armv7-a -I$(src)/../include

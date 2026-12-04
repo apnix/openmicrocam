@@ -1,0 +1,53 @@
+#!/bin/sh
+# The camera's boot on the release set (tools/install/release.py), run by busybox init from the flash's read-only
+# root: /config (miservice, SquashFS) and /customer (customer, JFFS2) mounted from the partitions of those names and
+# sizes, our modules for this kernel from /config in the order of ours.sh, the USB gadget and its network, telnetd,
+# then microcamd from the release `current` names (its settings in /customer/config.toml, the owner's), and the stock
+# rcS's register writes (ours.sh). Each step that fails is logged and named in /tmp/rcS.failed.
+export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts && mount -t devpts devpts /dev/pts
+mount -t tmpfs tmp /tmp
+mount -t tmpfs var /var
+say() { echo "rcS: $*" > /dev/kmsg; }
+fail() { say "$* failed"; echo "$*" >> /tmp/rcS.failed; }
+part() {  # NAME SIZE: the MTD index of the partition with that name and size
+	awk -v n="\"$1\"" -v s="$2" '$4 == n && $2 == s { sub(/^mtd/, "", $1); sub(/:$/, "", $1); print $1 }' /proc/mtd
+}
+c=$(part miservice 00400000); [ -n "$c" ] && mount -t squashfs -o ro /dev/mtdblock$c /config || fail "/config"
+u=$(part customer 00610000); [ -n "$u" ] && mount -t jffs2 mtd$u /customer || fail "/customer"
+say "root $(cat /proc/cmdline | tr ' ' '\n' | grep '^root='), /config mtd$c, /customer mtd$u"
+# the boot's progress over U-Boot's logo on HDMI, until microcamd's picture takes its place
+splash &
+
+M=/config/modules/$(uname -r)
+loaded=" "
+load() {  # FILE under $M, each after the ones it needs (modules.dep)
+	case "$loaded" in *" $1 "*) return ;; esac
+	for d in $(grep "^$1:" $M/modules.dep | cut -d: -f2); do load $d; done
+	insmod $M/$1 || fail "$1"
+	loaded="$loaded$1 "
+}
+for f in $(cd $M && find kernel -name '*.ko'); do load $f; done
+ko() {  # NAME [PARAMETER...]: one of ours
+	n=$1; shift
+	insmod $M/extra/$n.ko "$@" || fail "$n"
+}
+. /etc/init.d/ours.sh
+ours
+ko g_webcam
+ifconfig usb0 192.168.1.100 netmask 255.255.0.0 up || fail "usb0"
+telnetd
+
+R=/customer/current
+mkdir -p /tmp/microcam && cd /tmp/microcam &&
+	unxz -c $R/microcamd.xz > microcamd && unxz -c $R/microcam-menu.xz > microcam-menu && chmod +x microcamd microcam-menu ||
+	fail "the release $(readlink $R)"
+cd /
+say "microcamd starting, release $(readlink $R)"
+/tmp/microcam/microcamd /customer/config.toml > /tmp/microcamd.log 2>&1 &
+/tmp/microcam/microcam-menu /tmp/microcam.sock >> /tmp/microcam-menu.log 2>&1 < /dev/null &
+echo 480000000 > /sys/devices/virtual/mstar/mscl/clk || fail "the scaler clock"
+riu_writes > /dev/null || fail "the register writes"

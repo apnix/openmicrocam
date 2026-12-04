@@ -1,0 +1,1 @@
+{ global: MI_SHADOW_*; _MI_SHADOW_SetCallbackResult; sstar_mi_so_version_string; local: *; };

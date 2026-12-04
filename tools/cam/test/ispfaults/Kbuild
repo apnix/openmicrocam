@@ -1,0 +1,3 @@
+# ispcalls' cases inside the ISP module (ispcompare.py); build: ../../../../kmods/build-ko.sh .
+obj-m := ispfaults.o
+ccflags-y += -march=armv7-a -I$(src)/../../../../kmods/microcam-isp -I$(src)/../../../../kmods/include

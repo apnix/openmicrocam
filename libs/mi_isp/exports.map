@@ -1,0 +1,4 @@
+{
+	global: MI_ISP_*; _MI_ISP_*; call_MI_ISP_*; fpSetIspApiData; fpGetIspApiData; sstar_mi_so_version_string;
+	local: *;
+};

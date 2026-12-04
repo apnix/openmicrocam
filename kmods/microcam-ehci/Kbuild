@@ -1,0 +1,11 @@
+# OpenMicroCam EHCI host controller driver (ehci-hcd.ko) for SigmaStar Mercury6 (SSC8836).
+# Stock Linux 4.9.227 EHCI core with our Mercury6 RIU/PHY/MIU platform glue (LICENSE).
+# Build: ../build-ko.sh .
+# On Linux 7.3 (kernel/build.sh) only the device port's PHY start, microcam_usbphy.ko: the EHCI core is 4.9's.
+ifeq ($(VERSION),4)
+obj-m := ehci-hcd.o
+ccflags-y += -march=armv7-a -DOMC_M6_EHCI=1 -I$(src)
+else
+obj-m := microcam_usbphy.o
+microcam_usbphy-y := usbphy.o
+endif

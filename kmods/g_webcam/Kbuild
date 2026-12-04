@@ -1,0 +1,9 @@
+obj-m := g_webcam.o
+g_webcam-y := webcam.o
+ifeq ($(VERSION),4)
+# the camera's 4.9: the gadget function headers its vendor-built modules were compiled with; SS_GADGET as theirs
+ccflags-y := -I$(src)/linux-4.9 -DCONFIG_SS_GADGET=1
+else
+ccflags-y := -I$(srctree)/drivers/usb/gadget/function
+g_webcam-y += uvc_formats.o
+endif

@@ -1,0 +1,5 @@
+# The Mercury6 core voltage rails (get_core_voltage / set_core_voltage, /sys/devices/system/voltage) in place of the
+# stock kernel's built-in voltage-ctrl; build: ../build-ko.sh .
+obj-m := microcam_voltage.o
+microcam_voltage-y := voltage.o
+ccflags-y += -march=armv7-a -I$(src)/../include

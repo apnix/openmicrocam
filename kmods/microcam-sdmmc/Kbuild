@@ -1,0 +1,4 @@
+# The SD host in place of the stock kdrv_sdmmc.ko; build: ../build-ko.sh .
+obj-m := microcam_sdmmc.o
+microcam_sdmmc-y := sd_host.o sd_ip.o sd_soc.o
+ccflags-y += -march=armv7-a -I$(src)/../include

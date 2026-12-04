@@ -1,0 +1,3 @@
+{ global: CUS3A_*; gCus3AChInfo; gCus3AMutexLock; g_thread; Cus3A*; Sigma*; _SigmaAfInit; LoadIqFile; FreeIqFile; pAllocDmaBuffer; FreeDmaBuffer;
+  sstar_mi_so_version_string;
+  local: *; };

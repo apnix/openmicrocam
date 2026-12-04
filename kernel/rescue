@@ -1,0 +1,52 @@
+#!/bin/busybox sh
+# PID 1 of the rescue system (kernel/build.sh DIR rescue), which the stock U-Boot boots from a microSD card when the
+# card's trigger script is on it (tools/install/release.py card): the USB network up, so the laptop sees the camera,
+# then omc-flash makes the flash equal to the card's set, deletes the triggers and restarts. A failure leaves the
+# triggers and RESCUE.LOG on the card; then the laptop's shell, up for a while, and the watchdog resets the camera.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mount -t tmpfs tmp /tmp
+say() { echo "rescue: $*" > /dev/kmsg; }
+say "$(uname -r), $(cat /proc/cmdline)"
+# the watchdog ours from here, before anything that can hang: the period the kernel set at its probe, fed after each
+# step below (the card's wait, at most 30 s, is one); omc-flash takes this descriptor over with its own period
+feed() { :; }
+if [ -c /dev/watchdog0 ]; then
+	exec 3> /dev/watchdog0
+	feed() { echo >&3; }
+	say "the watchdog opened"
+else
+	say "no watchdog"
+fi
+
+m=/lib/modules/$(uname -r)
+loaded=" "
+load() {  # FILE under $m: what it needs first, then itself
+	case "$loaded" in *" $1 "*) return ;; esac
+	for d in $(grep "^$1:" $m/modules.dep | cut -d: -f2); do load $d; done
+	insmod $m/$1 && feed || say "$1 not loaded"
+	loaded="$loaded$1 "
+}
+load extra/microcam_usbphy.ko
+for f in $(cd $m && find kernel -name '*.ko'); do load $f; done
+load extra/microcam_sdmmc.ko
+load extra/udc-msb250x.ko
+load extra/g_webcam.ko
+ifconfig usb0 192.168.1.100 netmask 255.255.0.0 up && feed || say "usb0 not up"
+
+i=0; while [ ! -b /dev/mmcblk0p1 ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+say "the card: $(grep mmcblk /proc/partitions | tr -s ' ' | tr '\n' ';')"
+feed
+# the writer alone from here to its end: nothing else runs that could mount or write the flash; the regions this
+# image may write are its own (kernel/build.sh), whatever the card's set says
+omc-flash write SET --rescue --card /dev/mmcblk0p1 --only "$(cat /etc/rescue-write)" --watchdog /dev/fd/3 \
+	--period 60 --kmsg --restart --hold 0
+say "omc-flash ended with $?"
+# the writer has let the flash go: the laptop's shell for 600 s, the watchdog fed, then no longer fed
+telnetd -l /bin/sh 3>&-
+i=0; while [ $i -lt 120 ]; do feed; sleep 5; i=$((i + 1)); done
+say "the hold has ended: the watchdog is no longer fed"
+exec sh 3>&-

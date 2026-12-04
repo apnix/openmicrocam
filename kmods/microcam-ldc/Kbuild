@@ -1,0 +1,13 @@
+# The lens-correction driver in place of mi_ldc.ko; build: ../build-ko.sh .
+obj-m := microcam_ldc.o
+microcam_ldc-y := ldc_main.o ldc_chn.o ldc_task.o ldc_proc.o blend.o \
+	gen/num.o gen/json.o gen/cfg.o gen/text.o gen/lens.o gen/model.o gen/crop.o gen/tile.o gen/gen.o
+ccflags-y += -march=armv7-a -I$(src)/../include
+# the generator's floating-point parts (num, cfg, lens, model), only ever run between gen_fpu(1) and gen_fpu(0),
+# which the integer parts call: IEEE single and double without fused
+# multiply-add (the tables depend on every rounding); NEON for the curve slopes' reciprocal
+GEN_FLAGS := -ffreestanding -mfloat-abi=softfp -mfpu=neon-vfpv4 -ffp-contract=off -fno-fast-math -fno-tree-vectorize
+# arm_neon.h is the compiler's own header, which 4.9 put on every module's path and 7.3 does not
+GEN_FLAGS += -isystem $(shell $(CC) -print-file-name=include)
+# (a file's own flags are named by its base name on 4.9, by its path in the module from 5.x on)
+$(foreach o,num cfg lens model crop,$(eval CFLAGS_$(o).o += $(GEN_FLAGS))$(eval CFLAGS_gen/$(o).o += $(GEN_FLAGS)))

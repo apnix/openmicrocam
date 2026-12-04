@@ -1,0 +1,3 @@
+# The display panel driver in place of mi_panel.ko; build: ../build-ko.sh .
+obj-m := microcam_panel.o
+ccflags-y += -march=armv7-a -I$(src)/../include

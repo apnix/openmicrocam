@@ -1,0 +1,3 @@
+# The 2D engine (GE) driver in place of the stock mi_gfx.ko; build: ../build-ko.sh .
+obj-m := microcam_gfx.o
+ccflags-y += -march=armv7-a -I$(src)/../include

@@ -1,0 +1,4 @@
+microcam-msys — the system services of the YIZHAN 4K microscope camera (SigmaStar SSC8836 / Mercury6): /dev/msys, the
+DMEM buffers, the mstar class and the DMA calls, in place of the stock kernel's built-in msys
+
+Licence: MIT No Attribution (../../LICENSE) or, at your choice, the GNU General Public License version 2 (../COPYING).

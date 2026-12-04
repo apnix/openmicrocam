@@ -1,0 +1,4 @@
+# The MI core in place of the stock mi_sys.ko; build: ../build-ko.sh .
+obj-m := microcam_sys.o
+microcam_sys-y := sys_main.o sys_mem.o sys_dev.o sys_flow.o sys_work.o sys_graph.o sys_ring.o sys_misc.o sys_proc.o sys_boot.o
+ccflags-y += -march=armv7-a -I$(src)/../include

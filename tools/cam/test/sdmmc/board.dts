@@ -1,0 +1,56 @@
+/*
+ * sdmmccompare on 7.3: the camera's device tree with the stock board's second slot, IP 1 on the SD1 pads, its power
+ * SD1_GPIO0, its detect SD1_CDZ (the stock board.dts and its padmux). As the stock driver leaves them: in SD mode the
+ * outputs off, command and data pulled up; powered off GPIO outputs low, command and data pulled down; drive level 1,
+ * the detect pad pulled up. In SD mode a case's slot-*-driving replaces the level (sdmmc_pads.py); powered off the stock
+ * driver gives level 1 whatever the DT says.
+ */
+#include "camera.dts"
+
+&pinctrl {
+	sd1_on: sd1-on {
+		mux {
+			function = "sd1_mode";
+			groups = "sd1_mode_1";
+		};
+		clk {
+			pins = "SD1_CLK";
+			output-disable;
+			sstar,drive-level = <1>;
+		};
+		pads {
+			pins = "SD1_CMD", "SD1_D0", "SD1_D1", "SD1_D2", "SD1_D3";
+			output-disable;
+			bias-pull-up;
+			sstar,drive-level = <1>;
+		};
+		cdz {
+			pins = "SD1_CDZ";
+			bias-pull-up;
+		};
+	};
+
+	sd1_off: sd1-off {
+		clk {
+			pins = "SD1_CLK";
+			output-low;
+			sstar,drive-level = <1>;
+		};
+		pads {
+			pins = "SD1_CMD", "SD1_D0", "SD1_D1", "SD1_D2", "SD1_D3";
+			output-low;
+			bias-pull-down;
+			sstar,drive-level = <1>;
+		};
+		cdz {
+			pins = "SD1_CDZ";
+			bias-pull-up;
+		};
+	};
+};
+
+&{/soc/sdmmc} {
+	pinctrl-names = "slot0", "slot0-off", "slot1", "slot1-off";
+	pinctrl-2 = <&sd1_on>;
+	pinctrl-3 = <&sd1_off>;
+};

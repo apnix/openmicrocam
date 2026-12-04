@@ -1,0 +1,3 @@
+# The NPU host driver in place of mi_ipu.ko; build: ../build-ko.sh .
+obj-m := microcam_ipu.o
+ccflags-y += -march=armv7-a -I$(src)/../include

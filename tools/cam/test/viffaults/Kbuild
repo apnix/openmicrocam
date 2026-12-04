@@ -1,0 +1,3 @@
+# vifcalls' cases inside the VIF module (vifcompare.py); build: ../../../../kmods/build-ko.sh .
+obj-m := viffaults.o
+ccflags-y += -march=armv7-a -I$(src)/../../../../kmods/microcam-vif -I$(src)/../../../../kmods/include

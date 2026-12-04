@@ -1,0 +1,3 @@
+microcam-sys — the MI core of the YIZHAN 4K camera (SigmaStar SSC8836 / Mercury6), in place of its stock mi_sys.ko
+
+Licence: MIT No Attribution (../../LICENSE) or, at your choice, the GNU General Public License version 2 (../COPYING).

@@ -1,0 +1,3 @@
+# The JPEG decoder driver in place of the stock mi_jpd.ko; build: ../build-ko.sh .
+obj-m := microcam_jpd.o
+ccflags-y += -march=armv7-a -I$(src)/../include
